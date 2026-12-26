@@ -1,0 +1,322 @@
+@import "tailwindcss";
+@import "leaflet/dist/leaflet.css";
+
+/* =========================================================
+   DESIGN SYSTEM TOKENS (LIGHT & DARK)
+   ========================================================= */
+:root {
+  --app-bg: #F4F6F8;
+  --app-surface: #FFFFFF;
+  --app-surface-2: #EEF2F6;
+  --app-text: #0F172A;
+  --app-text-2: #475569;
+  --app-text-3: #64748B;
+  --app-border: #E2E8F0;
+  --app-primary: #0D9488;
+  --app-primary-dark: #0F766E;
+  --app-primary-soft: rgba(13, 148, 136, 0.11);
+  --app-accent: #EA580C;
+  --app-accent-soft: rgba(234, 88, 12, 0.12);
+  --app-success: #059669;
+  --app-success-soft: rgba(5, 150, 105, 0.12);
+  --app-warning: #D97706;
+  --app-danger: #DC2626;
+  --app-danger-soft: rgba(220, 38, 38, 0.12);
+  --app-input-bg: #FFFFFF;
+  --app-input-border: #CBD5E1;
+  --app-focus-ring: rgba(13, 148, 136, 0.2);
+  --app-shadow: 0 2px 10px rgba(15, 23, 42, 0.05);
+  --app-nav-bg: rgba(255, 255, 255, 0.94);
+  --outer-bg: #E2E8F0;
+}
+
+.dark {
+  --app-bg: #0B1220;
+  --app-surface: #131C2E;
+  --app-surface-2: #1B273D;
+  --app-text: #F1F5F9;
+  --app-text-2: #CBD5E1;
+  --app-text-3: #94A3B8;
+  --app-border: #24324A;
+  --app-primary: #14B8A6;
+  --app-primary-dark: #0D9488;
+  --app-primary-soft: rgba(20, 184, 166, 0.16);
+  --app-accent: #FB923C;
+  --app-accent-soft: rgba(251, 146, 60, 0.16);
+  --app-success: #34D399;
+  --app-success-soft: rgba(52, 211, 153, 0.16);
+  --app-warning: #FBBF24;
+  --app-danger: #F87171;
+  --app-danger-soft: rgba(248, 113, 113, 0.16);
+  --app-input-bg: #0F172A;
+  --app-input-border: #334155;
+  --app-focus-ring: rgba(20, 184, 166, 0.26);
+  --app-shadow: 0 4px 16px rgba(0, 0, 0, 0.3);
+  --app-nav-bg: rgba(19, 28, 46, 0.94);
+  --outer-bg: #060A13;
+}
+
+* {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  min-height: 100dvh;
+  background-color: var(--outer-bg);
+  color: var(--app-text);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, Helvetica, Arial, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  overscroll-behavior-y: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* =========================================================
+   SPLASH SCREEN ANIMATIONS
+   ========================================================= */
+.splash-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  background: linear-gradient(155deg, #0B4F4A 0%, #0D9488 52%, #115E59 100%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  color: #FFFFFF;
+  opacity: 1;
+  transform: scale(1);
+  transition: opacity 460ms cubic-bezier(0.32, 0.72, 0, 1), transform 460ms cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+.splash-overlay.splash-hidden {
+  opacity: 0;
+  transform: scale(1.04);
+  pointer-events: none;
+}
+
+@keyframes splashLogoIn {
+  0% { opacity: 0; transform: translateY(16px) scale(0.88); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes splashTextIn {
+  0% { opacity: 0; transform: translateY(10px); }
+  100% { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes splashProgress {
+  0% { transform: scaleX(0); }
+  50% { transform: scaleX(0.65); }
+  100% { transform: scaleX(1); }
+}
+
+.splash-logo-anim {
+  animation: splashLogoIn 500ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.splash-text-anim {
+  opacity: 0;
+  animation: splashTextIn 440ms cubic-bezier(0.22, 1, 0.36, 1) 170ms forwards;
+}
+
+.splash-bar-fill {
+  transform-origin: left center;
+  animation: splashProgress 1350ms cubic-bezier(0.4, 0, 0.2, 1) 200ms forwards;
+}
+
+/* =========================================================
+   SMOOTH SLIDE-UP BOTTOM SHEET (GPU ACCELERATED)
+   ========================================================= */
+.sheet-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  background: rgba(15, 23, 42, 0.48);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: center;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 280ms cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+.sheet-backdrop.sheet-open {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.sheet-panel {
+  width: 100%;
+  max-width: 480px;
+  max-height: 88dvh;
+  background: var(--app-surface);
+  color: var(--app-text);
+  border-top-left-radius: 24px;
+  border-top-right-radius: 24px;
+  border-top: 1px solid var(--app-border);
+  box-shadow: 0 -12px 36px rgba(15, 23, 42, 0.24);
+  transform: translate3d(0, 100%, 0);
+  transition: transform 340ms cubic-bezier(0.32, 0.72, 0, 1);
+  will-change: transform;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.sheet-backdrop.sheet-open .sheet-panel {
+  transform: translate3d(0, 0, 0);
+}
+
+.sheet-body {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 6px 20px 20px 20px;
+  flex: 1 1 auto;
+}
+
+.sheet-footer {
+  padding: 12px 20px calc(16px + env(safe-area-inset-bottom, 0px)) 20px;
+  border-top: 1px solid var(--app-border);
+  background: var(--app-surface);
+  flex-shrink: 0;
+}
+
+/* =========================================================
+   ZERO-SHIFT TEXT FIELD FOCUS RULES
+   - Fixed 1.5px border across all states (no reflow on focus)
+   - 16px font-size prevents iOS Safari auto-zoom jump
+   - Static height (44px) + box-shadow focus ring
+   ========================================================= */
+.field-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+}
+
+.field-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--app-text-2);
+  letter-spacing: 0.01em;
+  line-height: 1.25;
+  user-select: none;
+}
+
+.field-input,
+.field-select,
+.field-textarea {
+  width: 100%;
+  font-size: 16px;
+  line-height: 1.4;
+  color: var(--app-text);
+  background: var(--app-input-bg);
+  border: 1.5px solid var(--app-input-border);
+  border-radius: 12px;
+  padding: 0 14px;
+  outline: none !important;
+  appearance: none;
+  -webkit-appearance: none;
+  box-shadow: 0 0 0 0 transparent;
+  transition: border-color 160ms ease, box-shadow 160ms ease, background-color 160ms ease;
+}
+
+.field-input,
+.field-select {
+  height: 44px;
+}
+
+.field-textarea {
+  min-height: 84px;
+  padding: 10px 14px;
+  resize: none;
+}
+
+.field-input::placeholder,
+.field-textarea::placeholder {
+  color: var(--app-text-3);
+  opacity: 0.78;
+}
+
+.field-input:focus,
+.field-select:focus,
+.field-textarea:focus {
+  border-color: var(--app-primary);
+  box-shadow: 0 0 0 3.5px var(--app-focus-ring);
+}
+
+.field-input.field-error,
+.field-select.field-error {
+  border-color: var(--app-danger);
+  box-shadow: 0 0 0 3px var(--app-danger-soft);
+}
+
+.select-wrap {
+  position: relative;
+  width: 100%;
+}
+
+.select-wrap::after {
+  content: "";
+  position: absolute;
+  right: 14px;
+  top: 50%;
+  width: 8px;
+  height: 8px;
+  border-right: 2px solid var(--app-text-3);
+  border-bottom: 2px solid var(--app-text-3);
+  transform: translateY(-65%) rotate(45deg);
+  pointer-events: none;
+}
+
+/* =========================================================
+   TOAST & SCREEN TRANSITION
+   ========================================================= */
+.toast-pill {
+  position: fixed;
+  top: calc(14px + env(safe-area-inset-top, 0px));
+  left: 50%;
+  z-index: 120;
+  transform: translate3d(-50%, -24px, 0);
+  opacity: 0;
+  pointer-events: none;
+  transition: transform 280ms cubic-bezier(0.32, 0.72, 0, 1), opacity 220ms ease;
+}
+
+.toast-pill.toast-visible {
+  transform: translate3d(-50%, 0, 0);
+  opacity: 1;
+}
+
+@keyframes screenFadeIn {
+  from { opacity: 0; transform: translateY(5px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.screen-animate {
+  animation: screenFadeIn 200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Leaflet map container polish */
+.leaflet-container {
+  font-family: inherit;
+  z-index: 10;
+}
+.custom-pin-icon {
+  background: transparent;
+  border: none;
+}
