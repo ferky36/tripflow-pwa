@@ -33,15 +33,17 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ visible, onFinish })
       <div className="absolute -bottom-24 -left-20 w-72 h-72 rounded-full bg-teal-300/15 blur-3xl pointer-events-none" />
 
       <div className="relative flex flex-col items-center px-8 text-center">
-        <div className="splash-logo-anim w-20 h-20 rounded-[24px] bg-white/15 backdrop-blur-md border border-white/25 shadow-xl flex items-center justify-center mb-5">
-          <svg className="w-11 h-11 text-white" viewBox="0 0 48 48" fill="none">
-            <circle cx="24" cy="24" r="18" stroke="currentColor" strokeWidth="2.6" strokeOpacity="0.45" />
-            <path d="M16 32L21.5 21.5L32 16L26.5 26.5L16 32Z" fill="white" stroke="white" strokeWidth="1.5" strokeLinejoin="round" />
-            <circle cx="24" cy="24" r="2.2" fill="#0D9488" />
+        <div className="splash-logo-anim w-20 h-20 rounded-[24px] bg-white/10 backdrop-blur-md border border-white/20 shadow-xl flex items-center justify-center mb-5 overflow-hidden">
+          <svg className="w-16 h-16" viewBox="0 0 512 512" fill="none">
+            <path d="M116 154H390" stroke="#FFFFFF" strokeWidth="38" strokeLinecap="round" />
+            <path d="M196 154V358" stroke="#FFFFFF" strokeWidth="38" strokeLinecap="round" />
+            <path d="M294 154V358" stroke="#2DD4BF" strokeWidth="38" strokeLinecap="round" />
+            <path d="M294 256H368" stroke="#2DD4BF" strokeWidth="36" strokeLinecap="round" />
+            <circle cx="390" cy="154" r="19" fill="#FB923C" />
           </svg>
         </div>
 
-        <h1 className="splash-text-anim text-3xl font-bold tracking-tight text-white">Jalanin</h1>
+        <h1 className="splash-text-anim text-3xl font-bold tracking-tight text-white">TripFlow</h1>
         <p className="splash-text-anim text-sm text-teal-50/90 mt-1.5 font-medium max-w-[260px]">
           {t('appTagline')}
         </p>

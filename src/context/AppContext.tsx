@@ -41,28 +41,28 @@ const AppContext = createContext<AppContextValue | null>(null);
 
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [lang, setLangState] = useState<LangCode>(() => {
-    const saved = localStorage.getItem('jalanin_lang');
+    const saved = localStorage.getItem('tripflow_lang');
     return saved === 'en' ? 'en' : 'id';
   });
 
   const [theme, setThemeState] = useState<ThemeMode>(() => {
-    const saved = localStorage.getItem('jalanin_theme');
+    const saved = localStorage.getItem('tripflow_theme');
     return saved === 'dark' ? 'dark' : 'light';
   });
 
   const [activeTripId, setActiveTripIdState] = useState<number | null>(() => {
-    const saved = localStorage.getItem('jalanin_active_trip');
+    const saved = localStorage.getItem('tripflow_active_trip');
     return saved ? Number(saved) : null;
   });
 
   const [currency, setCurrencyState] = useState<CurrencyCode>(() => {
-    const saved = localStorage.getItem('jalanin_currency') as CurrencyCode | null;
+    const saved = localStorage.getItem('tripflow_currency') as CurrencyCode | null;
     return saved && saved in DEFAULT_RATES_IDR_PER_UNIT ? saved : 'IDR';
   });
 
   const [rates, setRates] = useState<Record<CurrencyCode, number>>(() => {
     try {
-      const saved = localStorage.getItem('jalanin_rates');
+      const saved = localStorage.getItem('tripflow_rates');
       if (saved) return { ...DEFAULT_RATES_IDR_PER_UNIT, ...JSON.parse(saved) };
     } catch {
       // ignore invalid storage
@@ -76,7 +76,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', theme === 'dark');
-    localStorage.setItem('jalanin_theme', theme);
+    localStorage.setItem('tripflow_theme', theme);
   }, [theme]);
 
   useEffect(() => {
@@ -90,7 +90,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const setLang = useCallback((next: LangCode) => {
     setLangState(next);
-    localStorage.setItem('jalanin_lang', next);
+    localStorage.setItem('tripflow_lang', next);
   }, []);
 
   const toggleTheme = useCallback(() => {
@@ -99,20 +99,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const setActiveTripId = useCallback((id: number | null) => {
     setActiveTripIdState(id);
-    if (id !== null) localStorage.setItem('jalanin_active_trip', String(id));
-    else localStorage.removeItem('jalanin_active_trip');
+    if (id !== null) localStorage.setItem('tripflow_active_trip', String(id));
+    else localStorage.removeItem('tripflow_active_trip');
   }, []);
 
   const setCurrency = useCallback((c: CurrencyCode) => {
     setCurrencyState(c);
-    localStorage.setItem('jalanin_currency', c);
+    localStorage.setItem('tripflow_currency', c);
   }, []);
 
   const updateRate = useCallback((c: CurrencyCode, idrPerUnit: number) => {
     if (c === 'IDR' || idrPerUnit <= 0) return;
     setRates((prev) => {
       const next = { ...prev, [c]: idrPerUnit };
-      localStorage.setItem('jalanin_rates', JSON.stringify(next));
+      localStorage.setItem('tripflow_rates', JSON.stringify(next));
       return next;
     });
   }, []);
@@ -169,7 +169,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       perm = await Notification.requestPermission();
     }
     if (perm === 'granted') {
-      new Notification('Jalanin — Pengingat Jadwal', {
+      new Notification('TripFlow — Pengingat Jadwal', {
         body:
           lang === 'id'
             ? 'Aktivitas berikutnya dimulai dalam 30 menit. Cek rute & tiketmu!'

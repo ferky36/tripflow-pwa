@@ -170,6 +170,6 @@ export async function buildWhatsAppSummary(tripId: number): Promise<string> {
     lines.push('');
   }
 
-  lines.push('_Dibuat dengan Jalanin PWA_');
+  lines.push('_Dibuat dengan TripFlow PWA_');
   return lines.join('\n');
 }

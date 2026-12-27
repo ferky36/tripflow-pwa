@@ -8,7 +8,7 @@ import type {
   Trip,
 } from '../types/models';
 
-export class JalaninDatabase extends Dexie {
+export class TripFlowDatabase extends Dexie {
   trips!: Table<Trip, number>;
   activities!: Table<Activity, number>;
   members!: Table<Member, number>;
@@ -17,7 +17,7 @@ export class JalaninDatabase extends Dexie {
   documents!: Table<TravelDocument, number>;
 
   constructor() {
-    super('JalaninOfflineDB');
+    super('TripFlowOfflineDB');
     this.version(1).stores({
       trips: '++id, name, createdAt',
       activities: '++id, tripId, dayNumber, sortOrder, [tripId+dayNumber]',
@@ -29,7 +29,7 @@ export class JalaninDatabase extends Dexie {
   }
 }
 
-export const db = new JalaninDatabase();
+export const db = new TripFlowDatabase();
 
 export async function ensureSeedData(): Promise<number> {
   const existing = await db.trips.orderBy('createdAt').first();

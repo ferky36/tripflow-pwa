@@ -128,7 +128,7 @@ const AppContent: React.FC = () => {
             <div className="min-w-0">
               <div className="flex items-center gap-1">
                 <span className="text-sm font-bold truncate" style={{ color: 'var(--app-text)' }}>
-                  {activeTrip?.name ?? 'Jalanin'}
+                  {activeTrip?.name ?? 'TripFlow'}
                 </span>
                 <ChevronDown className="w-4 h-4 shrink-0" style={{ color: 'var(--app-text-3)' }} />
               </div>
