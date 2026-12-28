@@ -69,6 +69,7 @@ function packV2(p: SharedTripPayload): unknown[] {
       a.estimatedCost || 0,
       a.notes || '',
       a.mapsUrl || '',
+      a.completed ? 1 : 0,
     ]),
     p.expenses.map((e) => [
       e.title,
@@ -121,6 +122,7 @@ function unpackV2(raw: unknown): SharedTripPayload | null {
         estimatedCost: Number(a[8]) || 0,
         notes: String(a[9] ?? ''),
         ...(typeof a[10] === 'string' && a[10] ? { mapsUrl: a[10] } : {}),
+        ...(a[11] ? { completed: true } : {}),
       }))
     : [];
 
@@ -216,6 +218,7 @@ export async function exportTripPayload(tripId: number): Promise<SharedTripPaylo
       lng: a.lng,
       estimatedCost: a.estimatedCost,
       notes: a.notes,
+      ...(a.completed ? { completed: true } : {}),
     })),
     expenses: expenses.map((e) => ({
       title: e.title,

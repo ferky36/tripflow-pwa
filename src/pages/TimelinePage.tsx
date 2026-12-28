@@ -7,7 +7,11 @@ import { db } from '../db/database';
 import { useApp } from '../context/AppContext';
 import type { Activity, TabId, Trip } from '../types/models';
 import { triggerHapticLight } from '../platform/safeArea';
-import { computeChronologicalOrder, computeSwapWithTime } from '../utils/scheduleUtils';
+import {
+  computeChronologicalOrder,
+  computeSwapWithTime,
+  isActivityPastSchedule,
+} from '../utils/scheduleUtils';
 import {
   fetchHybridDayLegs,
   formatLegMetric,
@@ -74,6 +78,7 @@ export const TimelinePage: React.FC<TimelinePageProps> = ({ trip, onNavigateTab 
 
   const focusActivity = dayActivities[0] ?? activities[0] ?? null;
   const dayTotalCost = dayActivities.reduce((sum, a) => sum + (a.estimatedCost || 0), 0);
+  const completedInDayCount = dayActivities.filter((a) => a.completed).length;
   const daysArray = Array.from({ length: Math.max(1, trip.daysCount) }, (_, i) => i + 1);
 
   const getDayDateLabel = (dayNum: number) => {
@@ -138,6 +143,12 @@ export const TimelinePage: React.FC<TimelinePageProps> = ({ trip, onNavigateTab 
     if (!act.id) return;
     await db.activities.delete(act.id);
     setDeletedUndoItem(act);
+    triggerHapticLight();
+  };
+
+  const handleToggleComplete = async (act: Activity) => {
+    if (!act.id) return;
+    await db.activities.update(act.id, { completed: !act.completed });
     triggerHapticLight();
   };
 
@@ -369,8 +380,11 @@ export const TimelinePage: React.FC<TimelinePageProps> = ({ trip, onNavigateTab 
             {t('dayLabel')} {safeSelectedDay} — {trip.destination}
           </h3>
           <p className="text-xs tabular-nums-strict" style={{ color: 'var(--text-muted)' }}>
-            {dayActivities.length} {lang === 'id' ? 'aktivitas' : 'activities'} • Est.{' '}
-            {formatMoney(dayTotalCost)}
+            {dayActivities.length} {lang === 'id' ? 'aktivitas' : 'activities'}
+            {completedInDayCount > 0
+              ? ` • ${completedInDayCount}/${dayActivities.length} ${lang === 'id' ? 'selesai' : 'visited'}`
+              : ''}{' '}
+            • Est. {formatMoney(dayTotalCost)}
           </p>
         </div>
         <div className="flex items-center gap-1.5 shrink-0">
@@ -439,6 +453,11 @@ export const TimelinePage: React.FC<TimelinePageProps> = ({ trip, onNavigateTab 
                     activity={act}
                     isFirst={idx === 0}
                     isLast={idx === dayActivities.length - 1}
+                    isPastSchedule={
+                      !act.completed &&
+                      isActivityPastSchedule(trip.startDate, act.dayNumber, act.time)
+                    }
+                    onToggleComplete={handleToggleComplete}
                     onEdit={openEditSheet}
                     onDelete={handleDeleteActivity}
                     onReorder={(delta) => handleReorder(idx, delta)}

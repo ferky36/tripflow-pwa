@@ -216,9 +216,13 @@ export const MapPage: React.FC<MapPageProps> = ({ trip, onNavigateTab }) => {
         dayLatLngs.push(pt);
         allLatLngs.push(pt);
 
+        const isDone = Boolean(act.completed);
+        const pinBg = isDone ? '#16A34A' : color;
+        const pinLabel = isDone ? '✓' : `${idx + 1}`;
+        const pinOpacity = isDone ? '0.88' : '1';
         const icon = L.divIcon({
           className: 'custom-pin-icon',
-          html: `<div style="width:28px;height:28px;border-radius:9999px;background:${color};color:#FFFFFF;border:2.5px solid #FFFFFF;box-shadow:0 3px 8px rgba(0,0,0,0.28);display:flex;align-items:center;justify-content:center;font-weight:700;font-size:12px;">${idx + 1}</div>`,
+          html: `<div style="width:28px;height:28px;border-radius:9999px;background:${pinBg};opacity:${pinOpacity};color:#FFFFFF;border:2.5px solid #FFFFFF;box-shadow:0 3px 8px rgba(0,0,0,0.28);display:flex;align-items:center;justify-content:center;font-weight:700;font-size:${isDone ? '14px' : '12px'};">${pinLabel}</div>`,
           iconSize: [28, 28],
           iconAnchor: [14, 14],
         });
@@ -266,6 +270,12 @@ export const MapPage: React.FC<MapPageProps> = ({ trip, onNavigateTab }) => {
     if (typeof act.lat === 'number' && typeof act.lng === 'number' && mapInstanceRef.current) {
       mapInstanceRef.current.panTo([act.lat, act.lng], { animate: true });
     }
+  };
+
+  const handleToggleComplete = async (act: Activity) => {
+    if (act.id === undefined) return;
+    await db.activities.update(act.id, { completed: !act.completed });
+    triggerHapticLight();
   };
 
   const handleOptimizeSelectedDay = async () => {
@@ -449,10 +459,12 @@ export const MapPage: React.FC<MapPageProps> = ({ trip, onNavigateTab }) => {
       {filteredActivities.length > 0 ? (
         <RouteStopList
           stops={filteredActivities}
+          tripStartDate={trip.startDate}
           selectedId={selectedId}
           legMetrics={legMetrics}
           showDayHeaders={dayFilter === 0 && distinctDaysInView.length > 1}
           onSelectStop={handleSelectStop}
+          onToggleComplete={handleToggleComplete}
           onOpenMaps={openGoogleMaps}
         />
       ) : (

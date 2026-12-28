@@ -3,6 +3,7 @@ import {
   computeChronologicalOrder,
   computeSwapWithTime,
   hasTimeConflict,
+  isActivityPastSchedule,
 } from './scheduleUtils';
 import type { Activity } from '../types/models';
 
@@ -62,5 +63,13 @@ describe('scheduleUtils', () => {
     expect(hasTimeConflict(sampleDay, '10:00')).toBe(true);
     expect(hasTimeConflict(sampleDay, '10:00', 1)).toBe(false);
     expect(hasTimeConflict(sampleDay, '12:00')).toBe(false);
+  });
+
+  it('detects whether a scheduled activity date+time is in the past', () => {
+    const now = new Date(2026, 0, 2, 13, 30, 0); // Jan 2, 2026 13:30
+    expect(isActivityPastSchedule('2026-01-01', 1, '20:00', now)).toBe(true); // Day 1 (Jan 1)
+    expect(isActivityPastSchedule('2026-01-01', 2, '10:00', now)).toBe(true); // Day 2 10:00 < 13:30
+    expect(isActivityPastSchedule('2026-01-01', 2, '14:00', now)).toBe(false); // Day 2 14:00 > 13:30
+    expect(isActivityPastSchedule('2026-01-01', 3, '08:00', now)).toBe(false); // Day 3 (Jan 3)
   });
 });

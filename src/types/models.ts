@@ -43,6 +43,7 @@ export interface Activity {
   lng?: number;
   estimatedCost: number; // IDR base
   notes: string;
+  completed?: boolean;
 }
 
 export interface Member {

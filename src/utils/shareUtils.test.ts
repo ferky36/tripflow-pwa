@@ -33,6 +33,7 @@ const SAMPLE_PAYLOAD: SharedTripPayload = {
       lng: 107.88647,
       estimatedCost: 2100000,
       notes: 'Check-in sore',
+      completed: true,
     },
     {
       dayNumber: 1,

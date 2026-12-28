@@ -4,6 +4,8 @@ import {
   ArrowDown,
   ArrowRightLeft,
   ArrowUp,
+  Check,
+  Clock,
   ExternalLink,
   MapPin,
   Pencil,
@@ -18,6 +20,8 @@ interface ActivityCardProps {
   activity: Activity;
   isFirst: boolean;
   isLast: boolean;
+  isPastSchedule?: boolean;
+  onToggleComplete: (activity: Activity) => void;
   onEdit: (activity: Activity) => void;
   onDelete: (activity: Activity) => void;
   onReorder: (delta: -1 | 1) => void;
@@ -29,14 +33,17 @@ export const ActivityCard: React.FC<ActivityCardProps> = ({
   activity,
   isFirst,
   isLast,
+  isPastSchedule = false,
+  onToggleComplete,
   onEdit,
   onDelete,
   onReorder,
   onMoveDay,
   onOpenMaps,
 }) => {
-  const { t, formatMoney } = useApp();
+  const { t, lang, formatMoney } = useApp();
   const hasCoords = typeof activity.lat === 'number' && typeof activity.lng === 'number';
+  const isCompleted = Boolean(activity.completed);
 
   return (
     <m.div
@@ -46,18 +53,46 @@ export const ActivityCard: React.FC<ActivityCardProps> = ({
       exit={{ opacity: 0, scale: 0.98 }}
       transition={{ duration: 0.18, ease: MOTION_EASE.standard }}
       onClick={() => onEdit(activity)}
-      className="rounded-[var(--radius-lg)] p-3.5 border cursor-pointer transition-colors"
+      className={`rounded-[var(--radius-lg)] p-3.5 border cursor-pointer transition-all ${isCompleted ? 'opacity-75' : ''}`}
       style={{
         background: 'var(--bg-surface)',
-        borderColor: 'var(--border-subtle)',
+        borderColor: isCompleted ? 'var(--status-success)' : 'var(--border-subtle)',
         boxShadow: 'var(--shadow-sm)',
       }}
     >
       <div className="flex items-start justify-between gap-2">
         <div className="flex items-center gap-1.5 flex-wrap">
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onToggleComplete(activity);
+            }}
+            aria-pressed={isCompleted}
+            aria-label={
+              isCompleted
+                ? lang === 'id'
+                  ? 'Batalkan tanda selesai'
+                  : 'Mark as not visited'
+                : lang === 'id'
+                  ? 'Tandai sudah disinggahi'
+                  : 'Mark as visited'
+            }
+            className="w-6 h-6 rounded-full flex items-center justify-center shrink-0 cursor-pointer transition-colors focus-ring-visible"
+            style={{
+              background: isCompleted ? 'var(--status-success)' : 'var(--bg-subtle)',
+              color: isCompleted ? '#FFFFFF' : 'var(--text-muted)',
+              border: `1.5px solid ${isCompleted ? 'var(--status-success)' : 'var(--border-strong)'}`,
+            }}
+          >
+            {isCompleted && <Check className="w-3.5 h-3.5 stroke-[2.75]" aria-hidden="true" />}
+          </button>
           <span
             className="px-2 py-0.5 rounded-[var(--radius-sm)] text-xs font-bold tabular-nums-strict"
-            style={{ background: 'var(--brand-primary-soft)', color: 'var(--brand-primary)' }}
+            style={{
+              background: isCompleted ? 'var(--status-success-soft)' : 'var(--brand-primary-soft)',
+              color: isCompleted ? 'var(--status-success)' : 'var(--brand-primary)',
+            }}
           >
             {activity.time}
           </span>
@@ -75,6 +110,22 @@ export const ActivityCard: React.FC<ActivityCardProps> = ({
               Pin
             </span>
           )}
+          {isCompleted ? (
+            <span
+              className="px-1.5 py-0.5 rounded-[var(--radius-sm)] text-[10px] font-semibold"
+              style={{ background: 'var(--status-success-soft)', color: 'var(--status-success)' }}
+            >
+              {lang === 'id' ? 'Selesai' : 'Visited'}
+            </span>
+          ) : isPastSchedule ? (
+            <span
+              className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-[var(--radius-sm)] text-[10px] font-semibold"
+              style={{ background: 'var(--bg-subtle)', color: 'var(--status-warning)' }}
+            >
+              <Clock className="w-2.5 h-2.5" aria-hidden="true" />
+              <span>{lang === 'id' ? 'Lewat jadwal' : 'Past time'}</span>
+            </span>
+          ) : null}
         </div>
 
         {/* Action controls */}
@@ -124,7 +175,10 @@ export const ActivityCard: React.FC<ActivityCardProps> = ({
         </div>
       </div>
 
-      <h4 className="text-sm font-bold mt-2" style={{ color: 'var(--text-primary)' }}>
+      <h4
+        className={`text-sm font-bold mt-2 ${isCompleted ? 'line-through' : ''}`}
+        style={{ color: isCompleted ? 'var(--text-muted)' : 'var(--text-primary)' }}
+      >
         {activity.title}
       </h4>
       <p

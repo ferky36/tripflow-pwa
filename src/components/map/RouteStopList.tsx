@@ -1,8 +1,9 @@
 import React from 'react';
-import { Car, ExternalLink, Link2, MapPin, Navigation } from 'lucide-react';
+import { Car, Check, Clock, ExternalLink, Link2, MapPin, Navigation } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import type { Activity } from '../../types/models';
 import { buildGoogleMapsDirectionsUrl } from '../../utils/geoUtils';
+import { isActivityPastSchedule } from '../../utils/scheduleUtils';
 import {
   formatLegMetric,
   getDayColor,
@@ -12,19 +13,23 @@ import {
 
 interface RouteStopListProps {
   stops: Activity[];
+  tripStartDate: string;
   selectedId: number | null;
   legMetrics: Map<string, RouteLegMetric>;
   showDayHeaders: boolean;
   onSelectStop: (act: Activity) => void;
+  onToggleComplete: (act: Activity) => void;
   onOpenMaps: (act: Activity) => void;
 }
 
 export const RouteStopList: React.FC<RouteStopListProps> = ({
   stops,
+  tripStartDate,
   selectedId,
   legMetrics,
   showDayHeaders,
   onSelectStop,
+  onToggleComplete,
   onOpenMaps,
 }) => {
   const { t, lang } = useApp();
@@ -40,6 +45,8 @@ export const RouteStopList: React.FC<RouteStopListProps> = ({
     }
   }
 
+  const completedCount = stops.filter((s) => s.completed).length;
+
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between px-0.5">
@@ -53,7 +60,9 @@ export const RouteStopList: React.FC<RouteStopListProps> = ({
           className="text-xs font-semibold tabular-nums-strict"
           style={{ color: 'var(--text-muted)' }}
         >
-          {stops.length} {t('stopsLabel')}
+          {completedCount > 0
+            ? `${completedCount}/${stops.length} ${lang === 'id' ? 'selesai' : 'visited'}`
+            : `${stops.length} ${t('stopsLabel')}`}
         </span>
       </div>
 
@@ -98,20 +107,41 @@ export const RouteStopList: React.FC<RouteStopListProps> = ({
                 const isSelected = selectedId !== null && act.id === selectedId;
                 const isLast = idx === group.items.length - 1;
                 const hasPin = typeof act.lat === 'number' && typeof act.lng === 'number';
+                const isCompleted = Boolean(act.completed);
+                const isPast =
+                  !isCompleted && isActivityPastSchedule(tripStartDate, act.dayNumber, act.time);
                 const nextAct = !isLast ? group.items[idx + 1] : undefined;
                 const leg = nextAct ? legMetrics.get(makeLegKey(act.id, nextAct.id)) : undefined;
 
                 return (
                   <div key={act.id ?? idx} className="space-y-2">
                     <div className="relative flex gap-3">
-                      {/* Stepper Node */}
+                      {/* Interactive 1-Tap Stepper / Checklist Node */}
                       <div className="flex flex-col items-center shrink-0 pt-3">
-                        <span
-                          className="w-6 h-6 rounded-full text-[11px] font-bold flex items-center justify-center tabular-nums-strict shrink-0 text-white"
-                          style={{ background: dayColor }}
+                        <button
+                          type="button"
+                          onClick={() => onToggleComplete(act)}
+                          aria-pressed={isCompleted}
+                          aria-label={
+                            isCompleted
+                              ? lang === 'id'
+                                ? 'Batalkan tanda selesai'
+                                : 'Mark as not visited'
+                              : lang === 'id'
+                                ? 'Tandai sudah disinggahi'
+                                : 'Mark as visited'
+                          }
+                          className="w-7 h-7 rounded-full text-[11px] font-bold flex items-center justify-center tabular-nums-strict shrink-0 text-white cursor-pointer transition-transform active:scale-95 focus-ring-visible"
+                          style={{
+                            background: isCompleted ? 'var(--status-success)' : dayColor,
+                          }}
                         >
-                          {idx + 1}
-                        </span>
+                          {isCompleted ? (
+                            <Check className="w-3.5 h-3.5 stroke-[2.75]" aria-hidden="true" />
+                          ) : (
+                            idx + 1
+                          )}
+                        </button>
                         {!isLast && (
                           <span
                             className="w-px flex-1 mt-1 border-l border-dashed"
@@ -123,10 +153,14 @@ export const RouteStopList: React.FC<RouteStopListProps> = ({
                       {/* Stop Card */}
                       <div
                         onClick={() => onSelectStop(act)}
-                        className="flex-1 min-w-0 rounded-[var(--radius-lg)] p-3 border cursor-pointer transition-colors"
+                        className={`flex-1 min-w-0 rounded-[var(--radius-lg)] p-3 border cursor-pointer transition-all ${isCompleted ? 'opacity-75' : ''}`}
                         style={{
                           background: 'var(--bg-surface)',
-                          borderColor: isSelected ? dayColor : 'var(--border-subtle)',
+                          borderColor: isSelected
+                            ? dayColor
+                            : isCompleted
+                              ? 'var(--status-success)'
+                              : 'var(--border-subtle)',
                           boxShadow: isSelected ? 'var(--shadow-sm)' : 'none',
                         }}
                       >
@@ -135,7 +169,7 @@ export const RouteStopList: React.FC<RouteStopListProps> = ({
                             <div className="flex items-center gap-1.5 flex-wrap">
                               <span
                                 className="text-[11px] font-bold tabular-nums-strict"
-                                style={{ color: dayColor }}
+                                style={{ color: isCompleted ? 'var(--status-success)' : dayColor }}
                               >
                                 {act.time}
                               </span>
@@ -162,10 +196,32 @@ export const RouteStopList: React.FC<RouteStopListProps> = ({
                                   Pin
                                 </span>
                               )}
+                              {isCompleted ? (
+                                <span
+                                  className="inline-flex items-center gap-0.5 text-[10px] font-semibold px-1.5 py-0.5 rounded-[var(--radius-sm)]"
+                                  style={{
+                                    background: 'var(--status-success-soft)',
+                                    color: 'var(--status-success)',
+                                  }}
+                                >
+                                  {lang === 'id' ? 'Selesai' : 'Visited'}
+                                </span>
+                              ) : isPast ? (
+                                <span
+                                  className="inline-flex items-center gap-0.5 text-[10px] font-semibold px-1.5 py-0.5 rounded-[var(--radius-sm)]"
+                                  style={{
+                                    background: 'var(--bg-subtle)',
+                                    color: 'var(--status-warning)',
+                                  }}
+                                >
+                                  <Clock className="w-2.5 h-2.5" aria-hidden="true" />
+                                  {lang === 'id' ? 'Lewat jadwal' : 'Past time'}
+                                </span>
+                              ) : null}
                             </div>
                             <p
-                              className="text-sm font-semibold truncate mt-0.5"
-                              style={{ color: 'var(--text-primary)' }}
+                              className={`text-sm font-semibold truncate mt-0.5 ${isCompleted ? 'line-through' : ''}`}
+                              style={{ color: isCompleted ? 'var(--text-muted)' : 'var(--text-primary)' }}
                             >
                               {act.title}
                             </p>
