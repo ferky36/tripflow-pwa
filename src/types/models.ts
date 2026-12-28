@@ -1,11 +1,23 @@
 export type LangCode = 'id' | 'en';
-export type ThemeMode = 'light' | 'dark';
+export type ThemeMode = 'light' | 'dark' | 'system';
+export type ResolvedTheme = 'light' | 'dark';
 export type CurrencyCode = 'IDR' | 'USD' | 'JPY' | 'SGD' | 'EUR' | 'MYR' | 'THB';
 export type ActivityCategory = 'Wisata' | 'Kuliner' | 'Transport' | 'Hotel' | 'Belanja' | 'Lainnya';
 export type ExpenseCategory = 'Akomodasi' | 'Kuliner' | 'Transport' | 'Aktivitas' | 'Belanja' | 'Lainnya';
 export type DocCategory = 'Penerbangan' | 'Hotel' | 'Transport' | 'Tiket Wisata' | 'Lainnya';
 export type PackingCategory = 'Dokumen' | 'Pakaian' | 'Elektronik' | 'Kesehatan' | 'Pribadi' | 'Umum';
 export type TabId = 'timeline' | 'map' | 'budget' | 'docs' | 'generator';
+export type SplitMode = 'equal' | 'exact' | 'itemized';
+export type DiscountType = 'amount' | 'percent';
+
+export interface ExpenseItem {
+  id: string;
+  name: string;
+  price: number; // IDR base
+  discountType?: DiscountType;
+  discountValue?: number;
+  memberIds: number[];
+}
 
 export interface Trip {
   id?: number;
@@ -26,6 +38,7 @@ export interface Activity {
   title: string;
   category: ActivityCategory;
   location: string;
+  mapsUrl?: string;
   lat?: number;
   lng?: number;
   estimatedCost: number; // IDR base
@@ -47,6 +60,14 @@ export interface Expense {
   amount: number; // IDR base
   paidByMemberId: number;
   splitAmongMemberIds: number[];
+  splitMode?: SplitMode;
+  exactShares?: Record<number, number>;
+  items?: ExpenseItem[];
+  taxPercent?: number;
+  servicePercent?: number;
+  discountAmount?: number; // IDR base (resolved / legacy)
+  discountType?: DiscountType;
+  discountValue?: number;
   date: string;
   settled?: boolean;
 }

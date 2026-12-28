@@ -1,6 +1,13 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
-import type { CurrencyCode, LangCode, ThemeMode } from '../types/models';
+import type { CurrencyCode, LangCode, ResolvedTheme, ThemeMode } from '../types/models';
 import { getTranslation, type TranslationKey } from '../i18n/translations';
+import {
+  applyThemeToDom,
+  getSystemTheme,
+  persistThemeMode,
+  readStoredThemeMode,
+  resolveTheme,
+} from '../theme/theme';
 
 export const DEFAULT_RATES_IDR_PER_UNIT: Record<CurrencyCode, number> = {
   IDR: 1,
@@ -17,11 +24,15 @@ interface BeforeInstallPromptEvent extends Event {
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
 }
 
+export type ToastVariant = 'success' | 'error' | 'warning' | 'info';
+
 interface AppContextValue {
   lang: LangCode;
   setLang: (lang: LangCode) => void;
   t: (key: TranslationKey) => string;
-  theme: ThemeMode;
+  themeMode: ThemeMode;
+  setThemeMode: (mode: ThemeMode) => void;
+  theme: ResolvedTheme;
   toggleTheme: () => void;
   activeTripId: number | null;
   setActiveTripId: (id: number | null) => void;
@@ -31,7 +42,8 @@ interface AppContextValue {
   updateRate: (c: CurrencyCode, idrPerUnit: number) => void;
   formatMoney: (idrAmount: number) => string;
   toastMessage: string | null;
-  showToast: (msg: string) => void;
+  toastVariant: ToastVariant;
+  showToast: (msg: string, variant?: ToastVariant) => void;
   canInstallPwa: boolean;
   triggerInstallPwa: () => Promise<void>;
   sendTestNotification: () => Promise<void>;
@@ -45,10 +57,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return saved === 'en' ? 'en' : 'id';
   });
 
-  const [theme, setThemeState] = useState<ThemeMode>(() => {
-    const saved = localStorage.getItem('tripflow_theme');
-    return saved === 'dark' ? 'dark' : 'light';
-  });
+  const [themeMode, setThemeModeState] = useState<ThemeMode>(() => readStoredThemeMode());
+  const [systemTheme, setSystemTheme] = useState<ResolvedTheme>(() => getSystemTheme());
+  const theme = resolveTheme(themeMode, systemTheme);
 
   const [activeTripId, setActiveTripIdState] = useState<number | null>(() => {
     const saved = localStorage.getItem('tripflow_active_trip');
@@ -71,13 +82,25 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   });
 
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [toastVariant, setToastVariant] = useState<ToastVariant>('success');
   const toastTimerRef = useRef<number | null>(null);
   const [installEvent, setInstallEvent] = useState<BeforeInstallPromptEvent | null>(null);
 
   useEffect(() => {
-    document.documentElement.classList.toggle('dark', theme === 'dark');
-    localStorage.setItem('tripflow_theme', theme);
+    applyThemeToDom(theme);
   }, [theme]);
+
+  useEffect(() => {
+    persistThemeMode(themeMode);
+  }, [themeMode]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+    const onChange = (e: MediaQueryListEvent) => setSystemTheme(e.matches ? 'dark' : 'light');
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
 
   useEffect(() => {
     const handler = (e: Event) => {
@@ -93,8 +116,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     localStorage.setItem('tripflow_lang', next);
   }, []);
 
+  const setThemeMode = useCallback((mode: ThemeMode) => {
+    setThemeModeState(mode);
+  }, []);
+
   const toggleTheme = useCallback(() => {
-    setThemeState((prev) => (prev === 'light' ? 'dark' : 'light'));
+    setThemeModeState((prev) => {
+      const current = resolveTheme(prev, getSystemTheme());
+      return current === 'light' ? 'dark' : 'light';
+    });
   }, []);
 
   const setActiveTripId = useCallback((id: number | null) => {
@@ -132,12 +162,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [currency, rates]
   );
 
-  const showToast = useCallback((msg: string) => {
+  const showToast = useCallback((msg: string, variant: ToastVariant = 'success') => {
+    setToastVariant(variant);
     setToastMessage(msg);
     if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
     toastTimerRef.current = window.setTimeout(() => {
       setToastMessage(null);
-    }, 2300);
+    }, 2600);
   }, []);
 
   const t = useCallback((key: TranslationKey) => getTranslation(lang, key), [lang]);
@@ -188,6 +219,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         lang,
         setLang,
         t,
+        themeMode,
+        setThemeMode,
         theme,
         toggleTheme,
         activeTripId,
@@ -198,6 +231,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         updateRate,
         formatMoney,
         toastMessage,
+        toastVariant,
         showToast,
         canInstallPwa: Boolean(installEvent),
         triggerInstallPwa,
