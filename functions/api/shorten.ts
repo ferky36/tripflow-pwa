@@ -155,17 +155,30 @@ export async function onRequestGet(context: {
   }
 
   try {
-    // Follow redirect manually so we read the Location header directly without downloading the target SPA
-    const upstream = await fetch(target.toString(), {
-      method: 'GET',
-      redirect: 'manual',
-      headers: {
-        'User-Agent': 'Mozilla/5.0 (compatible; TripFlow/1.0)',
-      },
-    });
-    const loc = upstream.headers.get('location');
-    if (loc && (loc.includes('#t=') || loc.includes('#trip=') || loc.includes('#s='))) {
-      return jsonResponse({ resolvedUrl: loc }, 200, 'public, max-age=3600');
+    let currentUrl = target.toString();
+    for (let hop = 0; hop < 4; hop++) {
+      const upstream = await fetch(currentUrl, {
+        method: 'GET',
+        redirect: 'manual',
+        headers: {
+          'User-Agent':
+            'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1',
+          Accept: 'text/html,application/xhtml+xml,*/*;q=0.8',
+        },
+      });
+      const loc = upstream.headers.get('location') || upstream.headers.get('x-lighttpd-longurl');
+      if (!loc) break;
+      const nextUrl = new URL(loc, currentUrl).toString();
+      if (
+        nextUrl.includes('#t=') ||
+        nextUrl.includes('#trip=') ||
+        nextUrl.includes('#s=')
+      ) {
+        return jsonResponse({ resolvedUrl: nextUrl }, 200, 'public, max-age=3600');
+      }
+      const nextParsed = isAllowedShortenerUrl(nextUrl);
+      if (!nextParsed) break;
+      currentUrl = nextParsed.toString();
     }
     return jsonResponse({ error: 'Not a valid TripFlow short link' }, 404);
   } catch {

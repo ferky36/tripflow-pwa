@@ -273,12 +273,28 @@ function mapsResolverDevPlugin(): Plugin {
             res.end(JSON.stringify({ error: 'Unsupported short link host' }));
             return;
           }
-          const upstream = await fetch(target.toString(), { method: 'GET', redirect: 'manual' });
-          const loc = upstream.headers.get('location');
-          if (loc && (loc.includes('#t=') || loc.includes('#trip=') || loc.includes('#s='))) {
-            res.statusCode = 200;
-            res.end(JSON.stringify({ resolvedUrl: loc }));
-            return;
+          let currentUrl = target.toString();
+          for (let hop = 0; hop < 4; hop++) {
+            const upstream = await fetch(currentUrl, {
+              method: 'GET',
+              redirect: 'manual',
+              headers: {
+                'User-Agent':
+                  'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1',
+                Accept: 'text/html,application/xhtml+xml,*/*;q=0.8',
+              },
+            });
+            const loc = upstream.headers.get('location') || upstream.headers.get('x-lighttpd-longurl');
+            if (!loc) break;
+            const nextUrl = new URL(loc, currentUrl).toString();
+            if (nextUrl.includes('#t=') || nextUrl.includes('#trip=') || nextUrl.includes('#s=')) {
+              res.statusCode = 200;
+              res.end(JSON.stringify({ resolvedUrl: nextUrl }));
+              return;
+            }
+            const nextHost = new URL(nextUrl).hostname.toLowerCase();
+            if (!allowedShortenerHosts.has(nextHost)) break;
+            currentUrl = nextUrl;
           }
           res.statusCode = 404;
           res.end(JSON.stringify({ error: 'Not a valid TripFlow short link' }));
@@ -298,7 +314,7 @@ export default defineConfig({
     tailwindcss(),
     VitePWA({
       registerType: 'autoUpdate',
-      includeAssets: ['pwa-icon.svg'],
+      includeAssets: ['pwa-icon.svg', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png'],
       manifest: {
         name: 'TripFlow — Travel Itinerary Planner',
         short_name: 'TripFlow',
@@ -311,10 +327,22 @@ export default defineConfig({
         scope: '/',
         icons: [
           {
+            src: '/pwa-192x192.png',
+            sizes: '192x192',
+            type: 'image/png',
+            purpose: 'any maskable',
+          },
+          {
+            src: '/pwa-512x512.png',
+            sizes: '512x512',
+            type: 'image/png',
+            purpose: 'any maskable',
+          },
+          {
             src: '/pwa-icon.svg',
             sizes: 'any',
             type: 'image/svg+xml',
-            purpose: 'any maskable',
+            purpose: 'any',
           },
         ],
       },

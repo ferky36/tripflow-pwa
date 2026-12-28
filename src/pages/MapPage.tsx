@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
-import { MapPin, Navigation, Route } from 'lucide-react';
+import { Car, MapPin, Navigation, Route } from 'lucide-react';
 import { db } from '../db/database';
 import { useApp } from '../context/AppContext';
 import type { Activity, TabId, Trip } from '../types/models';
@@ -14,7 +14,9 @@ import {
 } from '../utils/geoUtils';
 import {
   fetchHybridDayRoute,
+  formatLegMetric,
   getDayColor,
+  summarizeAllDaysLegs,
   type RouteLegMetric,
 } from '../utils/routeMetrics';
 import { AppButton, EmptyState, Snackbar } from '../components/ui';
@@ -334,6 +336,10 @@ export const MapPage: React.FC<MapPageProps> = ({ trip, onNavigateTab }) => {
   const pinnedDays = Array.from(new Set(pinnedActivities.map((a) => a.dayNumber))).sort(
     (a, b) => a - b
   );
+  const routeSummary = useMemo(
+    () => summarizeAllDaysLegs(filteredActivities, legMetrics),
+    [filteredActivities, legMetrics]
+  );
 
   return (
     <div className="screen-animate px-4 pt-3.5 space-y-3.5">
@@ -430,6 +436,84 @@ export const MapPage: React.FC<MapPageProps> = ({ trip, onNavigateTab }) => {
         )}
       </div>
 
+      {/* Total Distance & Travel Time Summary (Per Day & Overall) */}
+      {routeSummary.overall && (
+        <div
+          className="rounded-[var(--radius-lg)] p-3 border space-y-2"
+          style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <div
+                className="w-8 h-8 rounded-[var(--radius-md)] flex items-center justify-center shrink-0"
+                style={{
+                  background: 'var(--brand-primary-soft)',
+                  color: 'var(--brand-primary)',
+                }}
+              >
+                <Car className="w-4 h-4" aria-hidden="true" />
+              </div>
+              <div className="min-w-0">
+                <p className="text-[11px] font-medium" style={{ color: 'var(--text-muted)' }}>
+                  {dayFilter > 0
+                    ? lang === 'id'
+                      ? `Total Jarak ${t('dayLabel')} ${dayFilter}`
+                      : `Day ${dayFilter} Total Distance`
+                    : lang === 'id'
+                      ? `Total Jarak (${routeSummary.perDay.size} hari)`
+                      : `Total Distance (${routeSummary.perDay.size} days)`}
+                </p>
+                <p
+                  className="text-sm font-bold tabular-nums-strict truncate"
+                  style={{ color: 'var(--text-primary)' }}
+                >
+                  {formatLegMetric(routeSummary.overall, lang)}
+                </p>
+              </div>
+            </div>
+            <span
+              className="text-[10px] font-semibold px-2 py-0.5 rounded-full shrink-0"
+              style={{ background: 'var(--bg-subtle)', color: 'var(--text-muted)' }}
+            >
+              {routeSummary.overall.source === 'osrm'
+                ? lang === 'id'
+                  ? 'Rute jalan'
+                  : 'Road route'
+                : lang === 'id'
+                  ? 'Estimasi'
+                  : 'Estimate'}
+            </span>
+          </div>
+
+          {dayFilter === 0 && routeSummary.perDay.size > 1 && (
+            <div className="flex items-center gap-1.5 flex-wrap pt-1 border-t" style={{ borderColor: 'var(--border-subtle)' }}>
+              {Array.from(routeSummary.perDay.entries())
+                .sort(([a], [b]) => a - b)
+                .map(([dayNum, metric]) => (
+                  <button
+                    key={dayNum}
+                    type="button"
+                    onClick={() => setDayFilter(dayNum)}
+                    className="inline-flex items-center gap-1.5 px-2 py-1 rounded-[var(--radius-sm)] text-[11px] font-semibold tabular-nums-strict cursor-pointer hover:opacity-80"
+                    style={{ background: 'var(--bg-subtle)', color: 'var(--text-secondary)' }}
+                  >
+                    <span
+                      className="w-2 h-2 rounded-full shrink-0"
+                      style={{ background: getDayColor(dayNum) }}
+                    />
+                    <span>
+                      {t('dayLabel')} {dayNum}:
+                    </span>
+                    <span style={{ color: 'var(--text-primary)' }}>
+                      {metric.distanceKm.toFixed(1).replace('.', lang === 'id' ? ',' : '.')} km
+                    </span>
+                  </button>
+                ))}
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Single-Day Route Actions (Optimize + Open Google Maps) */}
       {(singleDayRouteUrl || (dayFilter > 0 && filteredActivities.length >= 3)) && (
         <div className="flex gap-2">
@@ -462,6 +546,7 @@ export const MapPage: React.FC<MapPageProps> = ({ trip, onNavigateTab }) => {
           tripStartDate={trip.startDate}
           selectedId={selectedId}
           legMetrics={legMetrics}
+          dayTotals={routeSummary.perDay}
           showDayHeaders={dayFilter === 0 && distinctDaysInView.length > 1}
           onSelectStop={handleSelectStop}
           onToggleComplete={handleToggleComplete}

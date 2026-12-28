@@ -5,6 +5,10 @@ import {
   formatLegMetric,
   getDayColor,
   haversineDistanceKm,
+  makeLegKey,
+  summarizeAllDaysLegs,
+  summarizeDayLegs,
+  type RouteLegMetric,
 } from './routeMetrics';
 
 describe('routeMetrics', () => {
@@ -46,5 +50,30 @@ describe('routeMetrics', () => {
     const calibrated = calibrateRoadDurationMin(10.2, 12);
     expect(calibrated).toBeGreaterThanOrEqual(24);
     expect(calibrated).toBeLessThanOrEqual(32);
+  });
+
+  it('summarizes daily and multi-day distances without cross-day legs', () => {
+    const legs = new Map<string, RouteLegMetric>([
+      [makeLegKey(1, 2), { distanceKm: 5.2, durationMin: 14, source: 'osrm' }],
+      [makeLegKey(2, 3), { distanceKm: 8.3, durationMin: 22, source: 'osrm' }],
+      [makeLegKey(4, 5), { distanceKm: 12.1, durationMin: 30, source: 'estimate' }],
+    ]);
+
+    const day1 = summarizeDayLegs([{ id: 1 }, { id: 2 }, { id: 3 }], legs);
+    expect(day1).toEqual({ distanceKm: 13.5, durationMin: 36, source: 'osrm' });
+
+    const multi = summarizeAllDaysLegs(
+      [
+        { id: 1, dayNumber: 1 },
+        { id: 2, dayNumber: 1 },
+        { id: 3, dayNumber: 1 },
+        { id: 4, dayNumber: 2 },
+        { id: 5, dayNumber: 2 },
+      ],
+      legs
+    );
+    expect(multi.perDay.get(1)).toEqual({ distanceKm: 13.5, durationMin: 36, source: 'osrm' });
+    expect(multi.perDay.get(2)).toEqual({ distanceKm: 12.1, durationMin: 30, source: 'estimate' });
+    expect(multi.overall).toEqual({ distanceKm: 25.6, durationMin: 66, source: 'estimate' });
   });
 });

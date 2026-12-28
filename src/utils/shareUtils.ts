@@ -31,21 +31,53 @@ function fromBase64Url(input: string): Uint8Array {
   return bytes;
 }
 
+async function readAllStreamBytes(readable: ReadableStream<Uint8Array>): Promise<Uint8Array> {
+  const reader = readable.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (value) {
+        chunks.push(value);
+        total += value.byteLength;
+      }
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    out.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return out;
+}
+
 async function deflateRaw(text: string): Promise<Uint8Array | null> {
   if (typeof CompressionStream === 'undefined') return null;
-  const stream = new Blob([new TextEncoder().encode(text)])
-    .stream()
-    .pipeThrough(new CompressionStream('deflate-raw'));
-  const buf = await new Response(stream).arrayBuffer();
-  return new Uint8Array(buf);
+  const cs = new CompressionStream('deflate-raw');
+  const writer = cs.writable.getWriter();
+  const input = new TextEncoder().encode(text);
+  const readPromise = readAllStreamBytes(cs.readable);
+  await writer.write(input);
+  await writer.close();
+  return readPromise;
 }
 
 async function inflateRaw(bytes: Uint8Array): Promise<string | null> {
   if (typeof DecompressionStream === 'undefined') return null;
+  const ds = new DecompressionStream('deflate-raw');
+  const writer = ds.writable.getWriter();
   const copy = new Uint8Array(bytes.byteLength);
   copy.set(bytes);
-  const stream = new Blob([copy]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
-  return new Response(stream).text();
+  const readPromise = readAllStreamBytes(ds.readable);
+  await writer.write(copy);
+  await writer.close();
+  const out = await readPromise;
+  return new TextDecoder().decode(out);
 }
 
 /**
@@ -359,11 +391,14 @@ export async function decodeSharedTripFromInput(input: string): Promise<SharedTr
 
   // External shortener link (is.gd / v.gd / tinyurl.com) -> unwrap via /api/shorten?resolve=
   const shortMatch = trimmed.match(
-    /https?:\/\/(?:is\.gd|v\.gd|(?:www\.)?tinyurl\.com)\/[A-Za-z0-9_-]+/i
+    /(?:https?:\/\/)?(?:is\.gd|v\.gd|(?:www\.)?tinyurl\.com)\/[A-Za-z0-9_-]+/i
   );
   if (shortMatch) {
+    const normalizedShort = shortMatch[0].startsWith('http')
+      ? shortMatch[0]
+      : `https://${shortMatch[0]}`;
     try {
-      const res = await fetch(`/api/shorten?resolve=${encodeURIComponent(shortMatch[0])}`);
+      const res = await fetch(`/api/shorten?resolve=${encodeURIComponent(normalizedShort)}`);
       if (!res.ok) return null;
       const data = (await res.json()) as { resolvedUrl?: string };
       if (data.resolvedUrl) {

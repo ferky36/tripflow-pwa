@@ -96,6 +96,82 @@ export function makeLegKey(fromId: number | undefined, toId: number | undefined)
   return `${fromId ?? 'a'}->${toId ?? 'b'}`;
 }
 
+/**
+ * Sums consecutive leg distance & duration within a single day's ordered stops.
+ * Returns null if the day has no computed legs (< 2 pinned stops).
+ */
+export function summarizeDayLegs(
+  stops: CoordPoint[],
+  legMetrics: Map<string, RouteLegMetric>
+): RouteLegMetric | null {
+  let distanceKm = 0;
+  let durationMin = 0;
+  let hasAny = false;
+  let hasEstimate = false;
+
+  for (let i = 0; i + 1 < stops.length; i++) {
+    const leg = legMetrics.get(makeLegKey(stops[i].id, stops[i + 1].id));
+    if (!leg) continue;
+    hasAny = true;
+    distanceKm += leg.distanceKm;
+    durationMin += leg.durationMin;
+    if (leg.source === 'estimate') hasEstimate = true;
+  }
+
+  if (!hasAny) return null;
+  return {
+    distanceKm: Number(distanceKm.toFixed(1)),
+    durationMin: Math.round(durationMin),
+    source: hasEstimate ? 'estimate' : 'osrm',
+  };
+}
+
+export interface MultiDayRouteSummary {
+  overall: RouteLegMetric | null;
+  perDay: Map<number, RouteLegMetric>;
+}
+
+/**
+ * Computes per-day and overall route totals across multiple days without ever adding cross-day legs.
+ */
+export function summarizeAllDaysLegs<T extends CoordPoint & { dayNumber: number }>(
+  activities: T[],
+  legMetrics: Map<string, RouteLegMetric>
+): MultiDayRouteSummary {
+  const byDay = new Map<number, T[]>();
+  for (const act of activities) {
+    const arr = byDay.get(act.dayNumber) ?? [];
+    arr.push(act);
+    byDay.set(act.dayNumber, arr);
+  }
+
+  const perDay = new Map<number, RouteLegMetric>();
+  let totalDist = 0;
+  let totalDur = 0;
+  let hasEstimate = false;
+
+  for (const [dayNum, stops] of byDay.entries()) {
+    const daySummary = summarizeDayLegs(stops, legMetrics);
+    if (daySummary) {
+      perDay.set(dayNum, daySummary);
+      totalDist += daySummary.distanceKm;
+      totalDur += daySummary.durationMin;
+      if (daySummary.source === 'estimate') hasEstimate = true;
+    }
+  }
+
+  const overall: RouteLegMetric | null =
+    perDay.size > 0
+      ? {
+          distanceKm: Number(totalDist.toFixed(1)),
+          durationMin: Math.round(totalDur),
+          source: hasEstimate ? 'estimate' : 'osrm',
+        }
+      : null;
+
+  return { overall, perDay };
+}
+
 export interface DayRouteData {
   legs: Map<string, RouteLegMetric>;
   roadGeometry: Array<[number, number]> | null; // [lat, lng][] from OSRM

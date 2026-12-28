@@ -16,6 +16,7 @@ interface RouteStopListProps {
   tripStartDate: string;
   selectedId: number | null;
   legMetrics: Map<string, RouteLegMetric>;
+  dayTotals?: Map<number, RouteLegMetric>;
   showDayHeaders: boolean;
   onSelectStop: (act: Activity) => void;
   onToggleComplete: (act: Activity) => void;
@@ -27,6 +28,7 @@ export const RouteStopList: React.FC<RouteStopListProps> = ({
   tripStartDate,
   selectedId,
   legMetrics,
+  dayTotals,
   showDayHeaders,
   onSelectStop,
   onToggleComplete,
@@ -69,12 +71,13 @@ export const RouteStopList: React.FC<RouteStopListProps> = ({
       {dayGroups.map((group) => {
         const dayColor = getDayColor(group.dayNumber);
         const dayRouteUrl = buildGoogleMapsDirectionsUrl(group.items);
+        const dayTotal = dayTotals?.get(group.dayNumber);
 
         return (
           <div key={group.dayNumber} className="space-y-2">
             {showDayHeaders && (
               <div className="flex items-center justify-between gap-2 pt-1">
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2 min-w-0 flex-wrap">
                   <span
                     className="w-2.5 h-2.5 rounded-full shrink-0"
                     style={{ background: dayColor }}
@@ -85,12 +88,21 @@ export const RouteStopList: React.FC<RouteStopListProps> = ({
                   <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
                     ({group.items.length} {t('stopsLabel')})
                   </span>
+                  {dayTotal && (
+                    <span
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold tabular-nums-strict"
+                      style={{ background: 'var(--bg-subtle)', color: 'var(--text-secondary)' }}
+                    >
+                      <Car className="w-2.5 h-2.5 shrink-0" aria-hidden="true" />
+                      <span>{formatLegMetric(dayTotal, lang)}</span>
+                    </span>
+                  )}
                 </div>
                 {dayRouteUrl && (
                   <button
                     type="button"
                     onClick={() => window.open(dayRouteUrl, '_blank', 'noopener')}
-                    className="text-[11px] font-semibold inline-flex items-center gap-1 px-2 py-1 rounded-[var(--radius-sm)] cursor-pointer hover:opacity-80"
+                    className="text-[11px] font-semibold inline-flex items-center gap-1 px-2 py-1 rounded-[var(--radius-sm)] cursor-pointer hover:opacity-80 shrink-0"
                     style={{ background: 'var(--bg-subtle)', color: dayColor }}
                   >
                     <Navigation className="w-3 h-3" />
