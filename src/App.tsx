@@ -10,6 +10,7 @@ import { Toast } from './components/Toast';
 import { BottomSheet } from './components/BottomSheet';
 import { AppHeader } from './components/AppHeader';
 import { BottomNavigation } from './components/BottomNavigation';
+import { PullToRefresh } from './components/PullToRefresh';
 import { WelcomeOnboarding } from './components/WelcomeOnboarding';
 import { TripSwitcherSheet } from './components/TripSwitcherSheet';
 import { ShareSheet } from './components/ShareSheet';
@@ -33,6 +34,7 @@ const AppContent: React.FC = () => {
     return localStorage.getItem(ONBOARDED_KEY) !== '1';
   });
   const [activeTab, setActiveTab] = useState<TabId>('timeline');
+  const [refreshTick, setRefreshTick] = useState(0);
   const [autoPlanOpen, setAutoPlanOpen] = useState(false);
   const [tripsSheetOpen, setTripsSheetOpen] = useState(false);
   const [shareSheetOpen, setShareSheetOpen] = useState(false);
@@ -123,6 +125,22 @@ const AppContent: React.FC = () => {
     setActiveTab(tab);
   }, []);
 
+  const handlePullRefresh = useCallback(async () => {
+    try {
+      if ('serviceWorker' in navigator) {
+        const reg = await navigator.serviceWorker.getRegistration();
+        await reg?.update();
+      }
+    } catch {
+      // ignore offline SW update errors
+    }
+    setRefreshTick((n) => n + 1);
+    showToast(
+      lang === 'id' ? 'Tampilan & data diperbarui' : 'View & data refreshed',
+      'info'
+    );
+  }, [lang, showToast]);
+
   if (showWelcome) {
     return (
       <>
@@ -156,27 +174,35 @@ const AppContent: React.FC = () => {
           onOpenSettings={() => setSettingsSheetOpen(true)}
         />
 
-        <main
-          className="flex-1"
-          style={{ paddingBottom: `calc(88px + ${SAFE_AREA_BOTTOM})` }}
+        <PullToRefresh
+          onRefresh={handlePullRefresh}
+          labelPull={lang === 'id' ? 'Tarik untuk muat ulang' : 'Pull to refresh'}
+          labelRelease={lang === 'id' ? 'Lepas untuk perbarui' : 'Release to refresh'}
+          labelRefreshing={lang === 'id' ? 'Memperbarui...' : 'Refreshing...'}
         >
-          {activeTrip && activeTab === 'timeline' && (
-            <TimelinePage trip={activeTrip} onNavigateTab={handleNavigateTab} />
-          )}
-          {activeTrip && activeTab === 'map' && (
-            <Suspense
-              fallback={
-                <div className="px-4 pt-3.5">
-                  <SkeletonLoader variant="card" count={2} />
-                </div>
-              }
-            >
-              <MapPage trip={activeTrip} onNavigateTab={handleNavigateTab} />
-            </Suspense>
-          )}
-          {activeTrip && activeTab === 'budget' && <BudgetPage trip={activeTrip} />}
-          {activeTrip && activeTab === 'docs' && <DocsPage trip={activeTrip} />}
-        </main>
+          <main
+            key={refreshTick}
+            className="flex-1"
+            style={{ paddingBottom: `calc(88px + ${SAFE_AREA_BOTTOM})` }}
+          >
+            {activeTrip && activeTab === 'timeline' && (
+              <TimelinePage trip={activeTrip} onNavigateTab={handleNavigateTab} />
+            )}
+            {activeTrip && activeTab === 'map' && (
+              <Suspense
+                fallback={
+                  <div className="px-4 pt-3.5">
+                    <SkeletonLoader variant="card" count={2} />
+                  </div>
+                }
+              >
+                <MapPage trip={activeTrip} onNavigateTab={handleNavigateTab} />
+              </Suspense>
+            )}
+            {activeTrip && activeTab === 'budget' && <BudgetPage trip={activeTrip} />}
+            {activeTrip && activeTab === 'docs' && <DocsPage trip={activeTrip} />}
+          </main>
+        </PullToRefresh>
 
         <BottomNavigation
           activeTab={activeTab}

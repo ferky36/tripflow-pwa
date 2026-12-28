@@ -5,6 +5,7 @@ import { X } from 'lucide-react';
 import { useModalBackHandler } from '../hooks/useModalBackHandler';
 import { fadeVariants, MOTION_EASE, slideUpSheetVariants } from '../motion/presets';
 import { SAFE_AREA_BOTTOM } from '../platform/safeArea';
+import { lockBodyScroll, unlockBodyScroll } from '../utils/scrollLock';
 
 interface BottomSheetProps {
   open: boolean;
@@ -32,22 +33,26 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
     currentDy: number;
   }>({ active: false, pointerId: -1, startY: 0, startTime: 0, currentDy: 0 });
 
+  const onCloseRef = useRef(onClose);
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
+
   useEffect(() => {
     if (!open) return;
     dragY.set(0);
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
+    lockBodyScroll();
 
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') onCloseRef.current();
     };
     window.addEventListener('keydown', onKeyDown);
 
     return () => {
-      document.body.style.overflow = prevOverflow;
+      unlockBodyScroll();
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, [open, onClose, dragY]);
+  }, [open, dragY]);
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if ((e.target as HTMLElement).closest('button')) return;

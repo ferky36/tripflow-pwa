@@ -1,9 +1,10 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, m } from 'motion/react';
 import { X } from 'lucide-react';
 import { useModalBackHandler } from '../../hooks/useModalBackHandler';
 import { fadeVariants, modalScaleVariants } from '../../motion/presets';
+import { lockBodyScroll, unlockBodyScroll } from '../../utils/scrollLock';
 
 export type AppModalSize = 'sm' | 'md' | 'lg';
 
@@ -32,21 +33,25 @@ export const AppModal: React.FC<AppModalProps> = ({
 }) => {
   useModalBackHandler(open, onClose);
 
+  const onCloseRef = useRef(onClose);
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
+
   useEffect(() => {
     if (!open) return;
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
+    lockBodyScroll();
 
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') onCloseRef.current();
     };
     window.addEventListener('keydown', onKeyDown);
 
     return () => {
-      document.body.style.overflow = prevOverflow;
+      unlockBodyScroll();
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, [open, onClose]);
+  }, [open]);
 
   if (typeof document === 'undefined') return null;
 

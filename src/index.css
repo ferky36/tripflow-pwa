@@ -11,11 +11,13 @@ body {
   margin: 0;
   padding: 0;
   min-height: 100dvh;
+  overflow-x: clip;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
   background-color: var(--outer-bg);
   color: var(--app-text);
   font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
-  overscroll-behavior-y: none;
   touch-action: manipulation;
 }
 
