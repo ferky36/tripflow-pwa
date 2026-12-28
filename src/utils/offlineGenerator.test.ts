@@ -31,8 +31,10 @@ describe('offlineGenerator', () => {
 
   it('recalculates budget target cleanly when activities change', () => {
     const plan = generateOfflineItinerary('Bandung', 2, 2, 'Hemat / Backpacker');
-    const reduced = estimateBudgetTarget(plan.activities.slice(0, 2), 2, 'Hemat / Backpacker');
+    const reduced = estimateBudgetTarget(plan.activities.slice(0, 2), 2, 'Hemat / Backpacker', 2);
 
+    expect(plan.budgetBreakdown.accommodation).toBeGreaterThan(0);
+    expect(plan.budgetBreakdown.transport).toBeGreaterThan(0);
     expect(reduced).toBeGreaterThanOrEqual(1000000);
     expect(reduced).toBeLessThanOrEqual(plan.budgetTarget);
   });

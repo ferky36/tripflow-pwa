@@ -8,6 +8,12 @@ import {
   readStoredThemeMode,
   resolveTheme,
 } from '../theme/theme';
+import {
+  fetchLiveExchangeRates,
+  LIVE_RATES_UPDATED_KEY,
+  sanitizeRatesMap,
+  shouldAutoRefreshRates,
+} from '../utils/currencyService';
 
 export const DEFAULT_RATES_IDR_PER_UNIT: Record<CurrencyCode, number> = {
   IDR: 1,
@@ -39,6 +45,9 @@ interface AppContextValue {
   currency: CurrencyCode;
   setCurrency: (c: CurrencyCode) => void;
   rates: Record<CurrencyCode, number>;
+  ratesUpdatedAt: number | null;
+  ratesRefreshing: boolean;
+  refreshLiveRates: (silent?: boolean) => Promise<void>;
   updateRate: (c: CurrencyCode, idrPerUnit: number) => void;
   formatMoney: (idrAmount: number) => string;
   toastMessage: string | null;
@@ -74,12 +83,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [rates, setRates] = useState<Record<CurrencyCode, number>>(() => {
     try {
       const saved = localStorage.getItem('tripflow_rates');
-      if (saved) return { ...DEFAULT_RATES_IDR_PER_UNIT, ...JSON.parse(saved) };
+      if (saved) return sanitizeRatesMap(JSON.parse(saved), DEFAULT_RATES_IDR_PER_UNIT);
     } catch {
       // ignore invalid storage
     }
     return { ...DEFAULT_RATES_IDR_PER_UNIT };
   });
+
+  const [ratesUpdatedAt, setRatesUpdatedAt] = useState<number | null>(() => {
+    const raw = localStorage.getItem(LIVE_RATES_UPDATED_KEY);
+    const num = raw ? Number(raw) : NaN;
+    return Number.isFinite(num) && num > 0 ? num : null;
+  });
+  const [ratesRefreshing, setRatesRefreshing] = useState(false);
 
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [toastVariant, setToastVariant] = useState<ToastVariant>('success');
@@ -213,6 +229,55 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   }, [lang, showToast]);
 
+  const refreshLiveRates = useCallback(
+    async (silent = false) => {
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        if (!silent) {
+          showToast(
+            lang === 'id'
+              ? 'Sedang offline — memakai kurs tersimpan'
+              : 'Offline — using saved exchange rates',
+            'warning'
+          );
+        }
+        return;
+      }
+
+      setRatesRefreshing(true);
+      try {
+        const result = await fetchLiveExchangeRates(DEFAULT_RATES_IDR_PER_UNIT);
+        if (result) {
+          setRates(result.rates);
+          setRatesUpdatedAt(result.updatedAt);
+          localStorage.setItem('tripflow_rates', JSON.stringify(result.rates));
+          localStorage.setItem(LIVE_RATES_UPDATED_KEY, String(result.updatedAt));
+          if (!silent) {
+            showToast(
+              lang === 'id' ? 'Kurs mata uang diperbarui!' : 'Exchange rates updated!',
+              'success'
+            );
+          }
+        } else if (!silent) {
+          showToast(
+            lang === 'id'
+              ? 'Gagal memuat kurs online — memakai kurs tersimpan'
+              : 'Could not fetch live rates — using saved rates',
+            'warning'
+          );
+        }
+      } finally {
+        setRatesRefreshing(false);
+      }
+    },
+    [lang, showToast]
+  );
+
+  useEffect(() => {
+    if (shouldAutoRefreshRates(ratesUpdatedAt)) {
+      void refreshLiveRates(true);
+    }
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
   return (
     <AppContext.Provider
       value={{
@@ -228,6 +293,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         currency,
         setCurrency,
         rates,
+        ratesUpdatedAt,
+        ratesRefreshing,
+        refreshLiveRates,
         updateRate,
         formatMoney,
         toastMessage,

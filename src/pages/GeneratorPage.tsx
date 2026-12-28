@@ -5,6 +5,7 @@ import { useApp } from '../context/AppContext';
 import type { TabId } from '../types/models';
 import { triggerHapticLight } from '../platform/safeArea';
 import {
+  computeBudgetBreakdown,
   estimateBudgetTarget,
   generateOfflineItinerary,
   POPULAR_DESTINATIONS,
@@ -101,7 +102,18 @@ export const GeneratorPage: React.FC<GeneratorPageProps> = ({ onApplied }) => {
       return {
         ...prev,
         activities: nextActivities,
-        budgetTarget: estimateBudgetTarget(nextActivities, prev.daysCount, prev.style),
+        budgetBreakdown: computeBudgetBreakdown(
+          nextActivities,
+          prev.daysCount,
+          prev.travelers,
+          prev.style
+        ),
+        budgetTarget: estimateBudgetTarget(
+          nextActivities,
+          prev.daysCount,
+          prev.style,
+          prev.travelers
+        ),
       };
     });
   };

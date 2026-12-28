@@ -2,7 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { m } from 'motion/react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { getStaggerTransition } from '../motion/presets';
-import { Pencil, Plus, Receipt, SlidersHorizontal, Trash2 } from 'lucide-react';
+import { Pencil, Plus, Receipt, RefreshCw, SlidersHorizontal, Trash2 } from 'lucide-react';
 import { db } from '../db/database';
 import { useApp } from '../context/AppContext';
 import type { CurrencyCode, Expense, ExpenseCategory, Trip } from '../types/models';
@@ -33,7 +33,19 @@ interface BudgetPageProps {
 }
 
 export const BudgetPage: React.FC<BudgetPageProps> = ({ trip }) => {
-  const { t, currency, setCurrency, rates, updateRate, formatMoney, showToast, lang } = useApp();
+  const {
+    t,
+    currency,
+    setCurrency,
+    rates,
+    ratesUpdatedAt,
+    ratesRefreshing,
+    refreshLiveRates,
+    updateRate,
+    formatMoney,
+    showToast,
+    lang,
+  } = useApp();
   const [subTab, setSubTab] = useState<'summary' | 'expenses' | 'split'>('summary');
 
   const [expenseSheetOpen, setExpenseSheetOpen] = useState(false);
@@ -383,10 +395,44 @@ export const BudgetPage: React.FC<BudgetPageProps> = ({ trip }) => {
         title={t('editRates')}
       >
         <div className="space-y-3 pt-1">
+          <div
+            className="rounded-[var(--radius-md)] p-3 border flex items-center justify-between gap-2"
+            style={{ background: 'var(--bg-subtle)', borderColor: 'var(--border-subtle)' }}
+          >
+            <div className="min-w-0">
+              <p className="text-xs font-semibold">
+                {lang === 'id' ? 'Kurs Online Otomatis' : 'Live Exchange Rates'}
+              </p>
+              <p className="text-[11px] truncate" style={{ color: 'var(--text-muted)' }}>
+                {ratesUpdatedAt
+                  ? `${lang === 'id' ? 'Diperbarui' : 'Updated'}: ${new Date(
+                      ratesUpdatedAt
+                    ).toLocaleString(lang === 'id' ? 'id-ID' : 'en-US', {
+                      day: 'numeric',
+                      month: 'short',
+                      hour: '2-digit',
+                      minute: '2-digit',
+                    })}`
+                  : lang === 'id'
+                  ? 'Menggunakan kurs default offline'
+                  : 'Using offline default rates'}
+              </p>
+            </div>
+            <AppButton
+              size="sm"
+              variant="secondary"
+              loading={ratesRefreshing}
+              leftIcon={<RefreshCw className="w-3.5 h-3.5" />}
+              onClick={() => void refreshLiveRates(false)}
+            >
+              {lang === 'id' ? 'Perbarui' : 'Update'}
+            </AppButton>
+          </div>
+
           <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
             {lang === 'id'
-              ? 'Atur nilai tukar 1 unit mata uang asing ke Rupiah (IDR).'
-              : 'Customize exchange rate of 1 foreign unit to Indonesian Rupiah (IDR).'}
+              ? 'Atau ubah manual nilai tukar 1 unit mata uang asing ke Rupiah (IDR).'
+              : 'Or customize 1 foreign unit to Indonesian Rupiah (IDR) manually.'}
           </p>
           {CURRENCIES.filter((c) => c !== 'IDR').map((c) => (
             <FormField key={c} label={`1 ${c} = IDR`}>

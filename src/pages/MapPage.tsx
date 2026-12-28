@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
-import { MapPin, Navigation } from 'lucide-react';
+import { MapPin, Navigation, Route } from 'lucide-react';
 import { db } from '../db/database';
 import { useApp } from '../context/AppContext';
 import type { Activity, TabId, Trip } from '../types/models';
@@ -12,7 +12,9 @@ import {
   getDayColor,
   type RouteLegMetric,
 } from '../utils/routeMetrics';
-import { AppButton, EmptyState } from '../components/ui';
+import { AppButton, EmptyState, Snackbar } from '../components/ui';
+import { triggerHapticLight } from '../platform/safeArea';
+import { optimizeDayRouteOrder, type RouteSlotPatch } from '../utils/routeOptimizer';
 import { RouteStopList } from '../components/map/RouteStopList';
 
 const OSM_TILE_URL = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
@@ -23,9 +25,13 @@ interface MapPageProps {
 }
 
 export const MapPage: React.FC<MapPageProps> = ({ trip, onNavigateTab }) => {
-  const { t } = useApp();
+  const { t, lang, showToast } = useApp();
   const [dayFilter, setDayFilter] = useState<number>(0); // 0 = all days
   const [selectedId, setSelectedId] = useState<number | null>(null);
+  const [routeUndoSnapshot, setRouteUndoSnapshot] = useState<{
+    savedKm: number;
+    snapshot: RouteSlotPatch[];
+  } | null>(null);
   const [legMetrics, setLegMetrics] = useState<Map<string, RouteLegMetric>>(() => new Map());
   const [dayGeometries, setDayGeometries] = useState<Map<number, Array<[number, number]>>>(
     () => new Map()
@@ -200,6 +206,46 @@ export const MapPage: React.FC<MapPageProps> = ({ trip, onNavigateTab }) => {
     }
   };
 
+  const handleOptimizeSelectedDay = async () => {
+    if (dayFilter === 0 || filteredActivities.length < 3) return;
+    const result = optimizeDayRouteOrder(filteredActivities);
+    if (!result.changed) {
+      showToast(
+        lang === 'id'
+          ? `Rute Hari ${dayFilter} sudah paling efisien!`
+          : `Day ${dayFilter} route is already optimal!`,
+        'info'
+      );
+      return;
+    }
+
+    await db.transaction('rw', db.activities, async () => {
+      for (const patch of result.updates) {
+        await db.activities.update(patch.id, {
+          time: patch.time,
+          sortOrder: patch.sortOrder,
+        });
+      }
+    });
+    triggerHapticLight();
+    setRouteUndoSnapshot({ savedKm: result.savedKm, snapshot: result.previousSnapshot });
+  };
+
+  const handleUndoOptimizeRoute = async () => {
+    if (!routeUndoSnapshot) return;
+    const snap = routeUndoSnapshot.snapshot;
+    await db.transaction('rw', db.activities, async () => {
+      for (const patch of snap) {
+        await db.activities.update(patch.id, {
+          time: patch.time,
+          sortOrder: patch.sortOrder,
+        });
+      }
+    });
+    setRouteUndoSnapshot(null);
+    showToast(lang === 'id' ? 'Urutan rute dikembalikan' : 'Route order restored', 'info');
+  };
+
   const openGoogleMaps = (act: Activity) => {
     if (act.mapsUrl) {
       window.open(act.mapsUrl, '_blank', 'noopener');
@@ -219,11 +265,14 @@ export const MapPage: React.FC<MapPageProps> = ({ trip, onNavigateTab }) => {
 
   return (
     <div className="screen-animate px-4 pt-3.5 space-y-3.5">
-      {/* Day Filter Chips */}
+      {/* Day Filter Chips (auto-center on click) */}
       <div className="flex items-center gap-2 overflow-x-auto no-scrollbar">
         <button
           type="button"
-          onClick={() => setDayFilter(0)}
+          onClick={(e) => {
+            setDayFilter(0);
+            e.currentTarget.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+          }}
           className="px-3.5 py-2 rounded-full text-xs font-bold shrink-0 cursor-pointer transition-colors focus-ring-visible"
           style={{
             background: dayFilter === 0 ? 'var(--brand-primary)' : 'var(--bg-surface)',
@@ -237,7 +286,10 @@ export const MapPage: React.FC<MapPageProps> = ({ trip, onNavigateTab }) => {
           <button
             key={d}
             type="button"
-            onClick={() => setDayFilter(d)}
+            onClick={(e) => {
+              setDayFilter(d);
+              e.currentTarget.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+            }}
             className="px-3.5 py-2 rounded-full text-xs font-semibold shrink-0 cursor-pointer transition-colors focus-ring-visible inline-flex items-center gap-1.5"
             style={{
               background: dayFilter === d ? getDayColor(d) : 'var(--bg-surface)',
@@ -258,9 +310,9 @@ export const MapPage: React.FC<MapPageProps> = ({ trip, onNavigateTab }) => {
         ))}
       </div>
 
-      {/* Free OpenStreetMap Canvas with Multi-Day Color-Coded Routes */}
+      {/* Free OpenStreetMap Canvas with Multi-Day Color-Coded Routes (isolated stacking context) */}
       <div
-        className="relative rounded-[var(--radius-lg)] overflow-hidden border"
+        className="relative isolate z-0 rounded-[var(--radius-lg)] overflow-hidden border"
         style={{
           height: pinnedActivities.length > 0 ? '280px' : '180px',
           borderColor: 'var(--border-subtle)',
@@ -306,15 +358,29 @@ export const MapPage: React.FC<MapPageProps> = ({ trip, onNavigateTab }) => {
         )}
       </div>
 
-      {/* Single-Day Full Google Maps Route CTA */}
-      {singleDayRouteUrl && (
-        <AppButton
-          fullWidth
-          leftIcon={<Navigation className="w-4 h-4" />}
-          onClick={() => window.open(singleDayRouteUrl, '_blank', 'noopener')}
-        >
-          {t('openFullRoute')}
-        </AppButton>
+      {/* Single-Day Route Actions (Optimize + Open Google Maps) */}
+      {(singleDayRouteUrl || (dayFilter > 0 && filteredActivities.length >= 3)) && (
+        <div className="flex gap-2">
+          {dayFilter > 0 && filteredActivities.length >= 3 && (
+            <AppButton
+              variant="secondary"
+              className="shrink-0"
+              leftIcon={<Route className="w-4 h-4" />}
+              onClick={() => void handleOptimizeSelectedDay()}
+            >
+              {lang === 'id' ? 'Optimalkan' : 'Optimize'}
+            </AppButton>
+          )}
+          {singleDayRouteUrl && (
+            <AppButton
+              fullWidth
+              leftIcon={<Navigation className="w-4 h-4" />}
+              onClick={() => window.open(singleDayRouteUrl, '_blank', 'noopener')}
+            >
+              {t('openFullRoute')}
+            </AppButton>
+          )}
+        </div>
       )}
 
       {/* Numbered Route Stop List OR Empty State */}
@@ -336,6 +402,20 @@ export const MapPage: React.FC<MapPageProps> = ({ trip, onNavigateTab }) => {
           onAction={onNavigateTab ? () => onNavigateTab('timeline') : undefined}
         />
       )}
+
+      <Snackbar
+        open={Boolean(routeUndoSnapshot)}
+        message={
+          routeUndoSnapshot
+            ? lang === 'id'
+              ? `Rute dioptimalkan — hemat ~${routeUndoSnapshot.savedKm} km`
+              : `Route optimized — saved ~${routeUndoSnapshot.savedKm} km`
+            : ''
+        }
+        actionLabel={t('undo')}
+        onAction={handleUndoOptimizeRoute}
+        onClose={() => setRouteUndoSnapshot(null)}
+      />
     </div>
   );
 };

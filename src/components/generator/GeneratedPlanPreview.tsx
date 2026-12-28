@@ -7,6 +7,7 @@ import {
   Package,
   RefreshCw,
   Trash2,
+  Wallet,
 } from 'lucide-react';
 import { getStaggerTransition } from '../../motion/presets';
 import { useApp } from '../../context/AppContext';
@@ -50,6 +51,7 @@ export const GeneratedPlanPreview: React.FC<GeneratedPlanPreviewProps> = ({
 }) => {
   const { t, lang, formatMoney } = useApp();
   const [activeDay, setActiveDay] = useState(1);
+  const [budgetExpanded, setBudgetExpanded] = useState(false);
   const [packingExpanded, setPackingExpanded] = useState(false);
 
   const safeDay = Math.min(activeDay, plan.daysCount);
@@ -145,6 +147,70 @@ export const GeneratedPlanPreview: React.FC<GeneratedPlanPreviewProps> = ({
           <p className="text-xs font-bold mt-0.5 tabular-nums-strict">
             {plan.travelers} {t('people')}
           </p>
+        </div>
+      </div>
+
+      {/* Collapsible Budget Breakdown Template */}
+      <div
+        className="rounded-[var(--radius-md)] border p-3 space-y-2"
+        style={{ background: 'var(--bg-subtle)', borderColor: 'var(--border-subtle)' }}
+      >
+        <button
+          type="button"
+          onClick={() => setBudgetExpanded((prev) => !prev)}
+          className="w-full flex items-center justify-between gap-2 text-xs font-semibold cursor-pointer text-left"
+          style={{ color: 'var(--text-primary)' }}
+        >
+          <span className="flex items-center gap-1.5">
+            <Wallet className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--brand-primary)' }} />
+            <span>
+              {lang === 'id' ? 'Rincian Estimasi Biaya' : 'Estimated Cost Breakdown'}
+            </span>
+          </span>
+          <ChevronDown
+            className={`w-4 h-4 transition-transform duration-200 ${
+              budgetExpanded ? 'rotate-180' : ''
+            }`}
+            style={{ color: 'var(--text-muted)' }}
+          />
+        </button>
+
+        <div
+          className={`grid transition-[grid-template-rows,opacity] duration-250 ease-out ${
+            budgetExpanded
+              ? 'grid-rows-[1fr] opacity-100'
+              : 'grid-rows-[0fr] opacity-0 pointer-events-none'
+          }`}
+        >
+          <div className="overflow-hidden min-h-0">
+            <div className="space-y-1.5 pt-1 text-xs">
+              {[
+                {
+                  label: lang === 'id' ? 'Akomodasi / Hotel' : 'Lodging / Hotel',
+                  amount: plan.budgetBreakdown.accommodation,
+                },
+                {
+                  label: lang === 'id' ? 'Wisata & Tiket' : 'Attractions & Tickets',
+                  amount: plan.budgetBreakdown.activities,
+                },
+                {
+                  label: lang === 'id' ? 'Kuliner & Makan' : 'Food & Dining',
+                  amount: plan.budgetBreakdown.culinary,
+                },
+                {
+                  label: lang === 'id' ? 'Transport Lokal' : 'Local Transport',
+                  amount: plan.budgetBreakdown.transport,
+                },
+              ].map((row) => (
+                <div key={row.label} className="flex items-center justify-between gap-2">
+                  <span style={{ color: 'var(--text-secondary)' }}>{row.label}</span>
+                  <span className="font-semibold tabular-nums-strict">
+                    {formatMoney(row.amount)}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
         </div>
       </div>
 

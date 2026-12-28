@@ -29,6 +29,13 @@ export interface GeneratedActivity {
   notes: string;
 }
 
+export interface BudgetBreakdown {
+  accommodation: number;
+  culinary: number;
+  activities: number;
+  transport: number;
+}
+
 export interface GeneratedPlan {
   tripName: string;
   destination: string;
@@ -36,6 +43,7 @@ export interface GeneratedPlan {
   travelers: number;
   style: TravelStyle;
   budgetTarget: number;
+  budgetBreakdown: BudgetBreakdown;
   activities: GeneratedActivity[];
   packingItems: Array<{ text: string; category: PackingCategory }>;
 }
@@ -90,15 +98,44 @@ function prioritizeSpots(
   return [...ordered.slice(shift), ...ordered.slice(0, shift)];
 }
 
+export function computeBudgetBreakdown(
+  activities: GeneratedActivity[],
+  daysCount: number,
+  travelers: number,
+  style: TravelStyle
+): BudgetBreakdown {
+  const multiplier = STYLE_PROFILES[style].multiplier;
+  const culinary = activities
+    .filter((a) => a.category === 'Kuliner')
+    .reduce((sum, a) => sum + a.estimatedCost, 0);
+  const activityTickets = activities
+    .filter((a) => a.category !== 'Kuliner' && a.category !== 'Hotel')
+    .reduce((sum, a) => sum + a.estimatedCost, 0);
+  const hotelActivities = activities
+    .filter((a) => a.category === 'Hotel')
+    .reduce((sum, a) => sum + a.estimatedCost, 0);
+
+  const accommodation =
+    hotelActivities + Math.round(550000 * Math.max(1, daysCount - 1) * multiplier);
+  const transport = Math.round(120000 * daysCount * Math.max(1, Math.ceil(travelers / 2)) * multiplier);
+
+  return {
+    accommodation: Math.round(accommodation / 10000) * 10000,
+    culinary: Math.round(culinary / 10000) * 10000,
+    activities: Math.round(activityTickets / 10000) * 10000,
+    transport: Math.round(transport / 10000) * 10000,
+  };
+}
+
 export function estimateBudgetTarget(
   activities: GeneratedActivity[],
   daysCount: number,
-  style: TravelStyle
+  style: TravelStyle,
+  travelers = 2
 ): number {
-  const multiplier = STYLE_PROFILES[style].multiplier;
-  const estimatedTotal = activities.reduce((sum, a) => sum + a.estimatedCost, 0);
-  const hotelEstimate = Math.round(600000 * Math.max(1, daysCount - 1) * multiplier);
-  return Math.max(1000000, Math.round((estimatedTotal + hotelEstimate) / 100000) * 100000);
+  const b = computeBudgetBreakdown(activities, daysCount, travelers, style);
+  const sum = b.accommodation + b.culinary + b.activities + b.transport;
+  return Math.max(1000000, Math.round(sum / 100000) * 100000);
 }
 
 export function generateOfflineItinerary(
@@ -174,7 +211,8 @@ export function generateOfflineItinerary(
     }
   }
 
-  const budgetTarget = estimateBudgetTarget(activities, daysCount, style);
+  const budgetBreakdown = computeBudgetBreakdown(activities, daysCount, travelers, style);
+  const budgetTarget = estimateBudgetTarget(activities, daysCount, style, travelers);
   const isInternational = INTERNATIONAL_DESTINATIONS.has(key);
   const isNatureOrBeach = NATURE_BEACH_DESTINATIONS.has(key);
 
@@ -202,6 +240,7 @@ export function generateOfflineItinerary(
     travelers,
     style,
     budgetTarget,
+    budgetBreakdown,
     activities,
     packingItems,
   };

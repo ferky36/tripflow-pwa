@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { AnimatePresence, m } from 'motion/react';
 import { getStaggerTransition } from '../motion/presets';
-import { Calendar, CalendarPlus, Car, Map as MapIcon, Plus, Ticket, Trash2 } from 'lucide-react';
+import { Calendar, CalendarPlus, Car, Map as MapIcon, Plus, Route, Ticket, Trash2 } from 'lucide-react';
 import { db } from '../db/database';
 import { useApp } from '../context/AppContext';
 import type { Activity, TabId, Trip } from '../types/models';
@@ -14,6 +14,7 @@ import {
   makeLegKey,
   type RouteLegMetric,
 } from '../utils/routeMetrics';
+import { optimizeDayRouteOrder, type RouteSlotPatch } from '../utils/routeOptimizer';
 import { AppButton, ConfirmationDialog, EmptyState, IconButton, Snackbar } from '../components/ui';
 import { ActivityCard } from '../components/timeline/ActivityCard';
 import {
@@ -38,6 +39,10 @@ export const TimelinePage: React.FC<TimelinePageProps> = ({ trip, onNavigateTab 
   const [moveSession, setMoveSession] = useState(0);
   const [confirmDeleteDay, setConfirmDeleteDay] = useState(false);
   const [deletedUndoItem, setDeletedUndoItem] = useState<Activity | null>(null);
+  const [routeUndoSnapshot, setRouteUndoSnapshot] = useState<{
+    savedKm: number;
+    snapshot: RouteSlotPatch[];
+  } | null>(null);
   const [legMetrics, setLegMetrics] = useState<Map<string, RouteLegMetric>>(() => new Map());
 
   const safeSelectedDay = Math.min(selectedDay, Math.max(1, trip.daysCount));
@@ -211,6 +216,48 @@ export const TimelinePage: React.FC<TimelinePageProps> = ({ trip, onNavigateTab 
     );
   };
 
+  const pinnedInDayCount = useMemo(
+    () => dayActivities.filter((a) => typeof a.lat === 'number' && typeof a.lng === 'number').length,
+    [dayActivities]
+  );
+
+  const handleOptimizeDayRoute = async () => {
+    const result = optimizeDayRouteOrder(dayActivities);
+    if (!result.changed) {
+      showToast(
+        lang === 'id' ? 'Rute hari ini sudah paling efisien!' : "Today's route is already optimal!",
+        'info'
+      );
+      return;
+    }
+
+    await db.transaction('rw', db.activities, async () => {
+      for (const patch of result.updates) {
+        await db.activities.update(patch.id, {
+          time: patch.time,
+          sortOrder: patch.sortOrder,
+        });
+      }
+    });
+    triggerHapticLight();
+    setRouteUndoSnapshot({ savedKm: result.savedKm, snapshot: result.previousSnapshot });
+  };
+
+  const handleUndoOptimizeRoute = async () => {
+    if (!routeUndoSnapshot) return;
+    const snap = routeUndoSnapshot.snapshot;
+    await db.transaction('rw', db.activities, async () => {
+      for (const patch of snap) {
+        await db.activities.update(patch.id, {
+          time: patch.time,
+          sortOrder: patch.sortOrder,
+        });
+      }
+    });
+    setRouteUndoSnapshot(null);
+    showToast(lang === 'id' ? 'Urutan rute dikembalikan' : 'Route order restored', 'info');
+  };
+
   const openGoogleMaps = (act: Activity) => {
     if (act.mapsUrl) {
       window.open(act.mapsUrl, '_blank', 'noopener');
@@ -276,7 +323,14 @@ export const TimelinePage: React.FC<TimelinePageProps> = ({ trip, onNavigateTab 
             <button
               key={dayNum}
               type="button"
-              onClick={() => setSelectedDay(dayNum)}
+              onClick={(e) => {
+                setSelectedDay(dayNum);
+                e.currentTarget.scrollIntoView({
+                  behavior: 'smooth',
+                  inline: 'center',
+                  block: 'nearest',
+                });
+              }}
               className="px-3.5 py-2 rounded-[var(--radius-md)] shrink-0 flex flex-col items-start cursor-pointer transition-colors min-w-[74px] min-h-[44px] focus-ring-visible"
               style={{
                 background: active ? 'var(--brand-primary)' : 'var(--bg-surface)',
@@ -335,6 +389,28 @@ export const TimelinePage: React.FC<TimelinePageProps> = ({ trip, onNavigateTab 
           </AppButton>
         </div>
       </div>
+
+      {/* 1-Tap Route Optimization Bar (shown when day has >= 3 pinned stops) */}
+      {pinnedInDayCount >= 3 && (
+        <div
+          className="rounded-[var(--radius-md)] px-3 py-2 border flex items-center justify-between gap-2"
+          style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
+        >
+          <span className="text-xs font-medium truncate" style={{ color: 'var(--text-secondary)' }}>
+            {lang === 'id'
+              ? `${pinnedInDayCount} titik ber-pin di hari ini`
+              : `${pinnedInDayCount} pinned stops today`}
+          </span>
+          <AppButton
+            size="sm"
+            variant="secondary"
+            leftIcon={<Route className="w-3.5 h-3.5" />}
+            onClick={() => void handleOptimizeDayRoute()}
+          >
+            {lang === 'id' ? 'Optimalkan Rute' : 'Optimize Route'}
+          </AppButton>
+        </div>
+      )}
 
       {/* Activity List or Empty State */}
       {dayActivities.length === 0 ? (
@@ -421,6 +497,20 @@ export const TimelinePage: React.FC<TimelinePageProps> = ({ trip, onNavigateTab 
         description={`${t('dayLabel')} ${safeSelectedDay} — ${t('confirmDeleteDayDesc')}`}
         confirmLabel={t('delete')}
         cancelLabel={t('cancel')}
+      />
+
+      <Snackbar
+        open={Boolean(routeUndoSnapshot)}
+        message={
+          routeUndoSnapshot
+            ? lang === 'id'
+              ? `Rute dioptimalkan — hemat ~${routeUndoSnapshot.savedKm} km`
+              : `Route optimized — saved ~${routeUndoSnapshot.savedKm} km`
+            : ''
+        }
+        actionLabel={t('undo')}
+        onAction={handleUndoOptimizeRoute}
+        onClose={() => setRouteUndoSnapshot(null)}
       />
 
       <Snackbar

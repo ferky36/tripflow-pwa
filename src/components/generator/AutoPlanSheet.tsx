@@ -11,6 +11,7 @@ import { db } from '../../db/database';
 import { useApp } from '../../context/AppContext';
 import { triggerHapticLight } from '../../platform/safeArea';
 import {
+  computeBudgetBreakdown,
   estimateBudgetTarget,
   generateOfflineItinerary,
   POPULAR_DESTINATIONS,
@@ -119,7 +120,18 @@ export const AutoPlanSheet: React.FC<AutoPlanSheetProps> = ({
       return {
         ...prev,
         activities: nextActivities,
-        budgetTarget: estimateBudgetTarget(nextActivities, prev.daysCount, prev.style),
+        budgetBreakdown: computeBudgetBreakdown(
+          nextActivities,
+          prev.daysCount,
+          prev.travelers,
+          prev.style
+        ),
+        budgetTarget: estimateBudgetTarget(
+          nextActivities,
+          prev.daysCount,
+          prev.style,
+          prev.travelers
+        ),
       };
     });
   };
