@@ -1,23 +1,26 @@
 import React from 'react';
-import { Bell, Compass, Download, Globe, Monitor, Moon, RotateCcw, Sun } from 'lucide-react';
+import { Download, Globe, Monitor, Moon, Sun } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import type { ThemeMode } from '../types/models';
 import { BottomSheet } from './BottomSheet';
 import { AppButton } from './ui';
 
+function isRunningAsInstalledPwa(): boolean {
+  if (typeof window === 'undefined') return false;
+  const standaloneMedia =
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(display-mode: standalone)').matches;
+  const iosStandalone =
+    Boolean((window.navigator as unknown as { standalone?: boolean }).standalone);
+  return standaloneMedia || iosStandalone;
+}
+
 interface SettingsSheetProps {
   open: boolean;
   onClose: () => void;
-  onReplaySplash: () => void;
-  onOpenWelcome: () => void;
 }
 
-export const SettingsSheet: React.FC<SettingsSheetProps> = ({
-  open,
-  onClose,
-  onReplaySplash,
-  onOpenWelcome,
-}) => {
+export const SettingsSheet: React.FC<SettingsSheetProps> = ({ open, onClose }) => {
   const {
     t,
     lang,
@@ -25,9 +28,10 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = ({
     themeMode,
     setThemeMode,
     triggerInstallPwa,
-    sendTestNotification,
     showToast,
   } = useApp();
+
+  const isInstalled = isRunningAsInstalledPwa();
 
   const themeOptions: Array<{ mode: ThemeMode; label: string; icon: React.ReactNode }> = [
     { mode: 'light', label: t('themeLight'), icon: <Sun className="w-3.5 h-3.5" /> },
@@ -95,76 +99,34 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = ({
           </div>
         </div>
 
-        {/* Local Notification */}
-        <div
-          className="p-3.5 rounded-[var(--radius-lg)] border flex items-center justify-between gap-2"
-          style={{ background: 'var(--bg-subtle)', borderColor: 'var(--border-subtle)' }}
-        >
-          <div className="flex items-center gap-3 min-w-0">
-            <Bell className="w-5 h-5 shrink-0" style={{ color: 'var(--brand-primary)' }} />
-            <div className="min-w-0">
-              <p className="text-sm font-semibold truncate">{t('reminders')}</p>
-              <p className="text-xs truncate" style={{ color: 'var(--text-muted)' }}>
-                {t('remindersDesc')}
-              </p>
-            </div>
-          </div>
-          <AppButton size="sm" variant="secondary" onClick={sendTestNotification}>
-            {t('testNotif')}
-          </AppButton>
-        </div>
-
-        {/* PWA Install */}
-        <div
-          className="p-3.5 rounded-[var(--radius-lg)] border flex items-center justify-between gap-2"
-          style={{
-            background: 'var(--brand-primary-soft)',
-            borderColor: 'var(--brand-primary)',
-          }}
-        >
-          <div className="flex items-center gap-3 min-w-0">
-            <Download className="w-5 h-5 shrink-0" style={{ color: 'var(--brand-primary)' }} />
-            <div className="min-w-0">
-              <p className="text-sm font-semibold truncate" style={{ color: 'var(--brand-primary)' }}>
-                {t('installPwa')}
-              </p>
-              <p className="text-xs truncate" style={{ color: 'var(--text-secondary)' }}>
-                {t('installPwaDesc')}
-              </p>
-            </div>
-          </div>
-          <AppButton size="sm" onClick={triggerInstallPwa}>
-            {t('install')}
-          </AppButton>
-        </div>
-
-        {/* Quick utilities */}
-        <div className="pt-1 space-y-1">
-          <AppButton
-            fullWidth
-            variant="ghost"
-            size="sm"
-            leftIcon={<Compass className="w-3.5 h-3.5" />}
-            onClick={() => {
-              onClose();
-              onOpenWelcome();
+        {/* PWA Install — hidden automatically when already running as installed PWA */}
+        {!isInstalled && (
+          <div
+            className="p-3.5 rounded-[var(--radius-lg)] border flex items-center justify-between gap-2"
+            style={{
+              background: 'var(--brand-primary-soft)',
+              borderColor: 'var(--brand-primary)',
             }}
           >
-            {t('openWelcome')}
-          </AppButton>
-          <AppButton
-            fullWidth
-            variant="ghost"
-            size="sm"
-            leftIcon={<RotateCcw className="w-3.5 h-3.5" />}
-            onClick={() => {
-              onClose();
-              onReplaySplash();
-            }}
-          >
-            {t('replaySplash')}
-          </AppButton>
-        </div>
+            <div className="flex items-center gap-3 min-w-0">
+              <Download className="w-5 h-5 shrink-0" style={{ color: 'var(--brand-primary)' }} />
+              <div className="min-w-0">
+                <p
+                  className="text-sm font-semibold truncate"
+                  style={{ color: 'var(--brand-primary)' }}
+                >
+                  {t('installPwa')}
+                </p>
+                <p className="text-xs truncate" style={{ color: 'var(--text-secondary)' }}>
+                  {t('installPwaDesc')}
+                </p>
+              </div>
+            </div>
+            <AppButton size="sm" onClick={triggerInstallPwa}>
+              {t('install')}
+            </AppButton>
+          </div>
+        )}
       </div>
     </BottomSheet>
   );

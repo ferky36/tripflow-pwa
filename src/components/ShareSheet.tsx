@@ -1,14 +1,26 @@
-import React, { useRef } from 'react';
-import { Download, Link2, MessageCircle, Upload } from 'lucide-react';
+import React, { useMemo, useRef, useState } from 'react';
+import {
+  CheckCircle2,
+  ClipboardPaste,
+  Copy,
+  Download,
+  Link2,
+  MessageCircle,
+  Share2,
+  Upload,
+} from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import type { SharedTripPayload, Trip } from '../types/models';
+import { triggerHapticLight } from '../platform/safeArea';
 import {
   buildWhatsAppSummary,
   createCompressedShareUrl,
+  decodeSharedTripFromInput,
   exportTripPayload,
   importTripPayload,
 } from '../utils/shareUtils';
 import { BottomSheet } from './BottomSheet';
+import { AppButton, SegmentedControl } from './ui';
 
 interface ShareSheetProps {
   open: boolean;
@@ -18,7 +30,15 @@ interface ShareSheetProps {
 
 export const ShareSheet: React.FC<ShareSheetProps> = ({ open, onClose, trip }) => {
   const { t, showToast, setActiveTripId, lang } = useApp();
+  const [mode, setMode] = useState<'send' | 'receive'>('send');
+  const [linkInput, setLinkInput] = useState('');
+  const [importing, setImporting] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const canNativeShare =
+    typeof navigator !== 'undefined' && typeof navigator.share === 'function';
+
+  const decodedPreview = useMemo(() => decodeSharedTripFromInput(linkInput), [linkInput]);
 
   const handleCopyLink = async () => {
     if (!trip?.id) return;
@@ -26,9 +46,28 @@ export const ShareSheet: React.FC<ShareSheetProps> = ({ open, onClose, trip }) =
     if (!url) return;
     try {
       await navigator.clipboard.writeText(url);
-      showToast(lang === 'id' ? 'Share link terkompresi disalin!' : 'Compressed share link copied!');
+      triggerHapticLight();
+      showToast(lang === 'id' ? 'Link trip disalin!' : 'Trip link copied!', 'success');
     } catch {
-      showToast(lang === 'id' ? 'Link siap dibagikan' : 'Link ready to share');
+      showToast(lang === 'id' ? 'Gagal menyalin link' : 'Failed to copy link', 'warning');
+    }
+  };
+
+  const handleNativeShare = async () => {
+    if (!trip?.id || !canNativeShare) return;
+    const url = await createCompressedShareUrl(trip.id);
+    if (!url) return;
+    try {
+      await navigator.share({
+        title: `TripFlow — ${trip.name}`,
+        text:
+          lang === 'id'
+            ? `Salin link ini lalu tempel di menu Terima Trip pada TripFlow:`
+            : `Copy this link and paste it in TripFlow → Receive Trip:`,
+        url,
+      });
+    } catch {
+      // user cancelled share dialog
     }
   };
 
@@ -37,9 +76,10 @@ export const ShareSheet: React.FC<ShareSheetProps> = ({ open, onClose, trip }) =
     const text = await buildWhatsAppSummary(trip.id);
     try {
       await navigator.clipboard.writeText(text);
-      showToast(lang === 'id' ? 'Ringkasan WhatsApp disalin!' : 'WhatsApp summary copied!');
+      triggerHapticLight();
+      showToast(lang === 'id' ? 'Ringkasan WhatsApp disalin!' : 'WhatsApp summary copied!', 'success');
     } catch {
-      showToast(lang === 'id' ? 'Gagal menyalin ke clipboard' : 'Clipboard copy failed');
+      showToast(lang === 'id' ? 'Gagal menyalin ke clipboard' : 'Clipboard copy failed', 'warning');
     }
   };
 
@@ -54,7 +94,44 @@ export const ShareSheet: React.FC<ShareSheetProps> = ({ open, onClose, trip }) =
     a.download = `${trip.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.json`;
     a.click();
     URL.revokeObjectURL(url);
-    showToast(lang === 'id' ? 'File JSON diunduh!' : 'JSON file downloaded!');
+    showToast(lang === 'id' ? 'File backup JSON diunduh!' : 'JSON backup downloaded!', 'success');
+  };
+
+  const handlePasteFromClipboard = async () => {
+    try {
+      const text = await navigator.clipboard.readText();
+      if (text.trim()) {
+        setLinkInput(text.trim());
+        triggerHapticLight();
+      } else {
+        showToast(lang === 'id' ? 'Clipboard masih kosong' : 'Clipboard is empty', 'warning');
+      }
+    } catch {
+      showToast(
+        lang === 'id' ? 'Tempel manual di kotak input' : 'Paste manually into the input box',
+        'info'
+      );
+    }
+  };
+
+  const handleImportFromLink = async () => {
+    if (!decodedPreview) return;
+    setImporting(true);
+    try {
+      const newTripId = await importTripPayload(decodedPreview);
+      setActiveTripId(newTripId);
+      setLinkInput('');
+      triggerHapticLight();
+      onClose();
+      showToast(
+        lang === 'id'
+          ? `Trip "${decodedPreview.trip.name}" berhasil masuk!`
+          : `"${decodedPreview.trip.name}" imported!`,
+        'success'
+      );
+    } finally {
+      setImporting(false);
+    }
   };
 
   const handleImportJson = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -68,10 +145,14 @@ export const ShareSheet: React.FC<ShareSheetProps> = ({ open, onClose, trip }) =
       }
       const newTripId = await importTripPayload(parsed);
       setActiveTripId(newTripId);
+      triggerHapticLight();
       onClose();
-      showToast(lang === 'id' ? `Trip "${parsed.trip.name}" diimpor!` : `Imported "${parsed.trip.name}"!`);
+      showToast(
+        lang === 'id' ? `Trip "${parsed.trip.name}" berhasil masuk!` : `Imported "${parsed.trip.name}"!`,
+        'success'
+      );
     } catch {
-      showToast(lang === 'id' ? 'File JSON tidak valid' : 'Invalid JSON trip file');
+      showToast(lang === 'id' ? 'File JSON tidak valid' : 'Invalid JSON trip file', 'error');
     } finally {
       e.target.value = '';
     }
@@ -79,79 +160,184 @@ export const ShareSheet: React.FC<ShareSheetProps> = ({ open, onClose, trip }) =
 
   return (
     <BottomSheet open={open} onClose={onClose} title={t('shareTitle')}>
-      <div className="space-y-3 pt-1">
-        <button
-          type="button"
-          onClick={handleCopyLink}
-          className="w-full p-3.5 rounded-2xl border flex items-center justify-between gap-3 text-left cursor-pointer transition hover:opacity-90"
-          style={{ background: 'var(--app-surface-2)', borderColor: 'var(--app-border)' }}
-        >
-          <div className="flex items-center gap-3 min-w-0">
+      <div className="space-y-4 pt-1">
+        <SegmentedControl
+          value={mode}
+          onChange={setMode}
+          options={[
+            { value: 'send', label: t('shareTabSend') },
+            { value: 'receive', label: t('shareTabReceive') },
+          ]}
+        />
+
+        {mode === 'send' ? (
+          <div className="space-y-3">
+            <p className="text-xs leading-relaxed" style={{ color: 'var(--text-muted)' }}>
+              {t('shareSendGuide')}
+            </p>
+
+            {/* Primary: Share Link (Android <-> iOS) */}
             <div
-              className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0"
-              style={{ background: 'var(--app-primary-soft)', color: 'var(--app-primary)' }}
+              className="p-3.5 rounded-[var(--radius-lg)] border space-y-3"
+              style={{ background: 'var(--bg-subtle)', borderColor: 'var(--border-subtle)' }}
             >
-              <Link2 className="w-5 h-5" />
-            </div>
-            <div className="min-w-0">
-              <p className="text-sm font-bold truncate">{t('shareLinkTitle')}</p>
-              <p className="text-xs mt-0.5 truncate" style={{ color: 'var(--app-text-3)' }}>
-                {t('shareLinkDesc')}
-              </p>
-            </div>
-          </div>
-        </button>
+              <div className="flex items-start gap-3">
+                <div
+                  className="w-10 h-10 rounded-[var(--radius-md)] flex items-center justify-center shrink-0"
+                  style={{
+                    background: 'var(--brand-primary-soft)',
+                    color: 'var(--brand-primary)',
+                  }}
+                >
+                  <Link2 className="w-5 h-5" />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-sm font-bold">{t('shareLinkTitle')}</p>
+                  <p className="text-xs mt-0.5 leading-snug" style={{ color: 'var(--text-muted)' }}>
+                    {t('shareLinkDesc')}
+                  </p>
+                </div>
+              </div>
 
-        <button
-          type="button"
-          onClick={handleCopyWhatsApp}
-          className="w-full p-3.5 rounded-2xl border flex items-center justify-between gap-3 text-left cursor-pointer transition hover:opacity-90"
-          style={{ background: 'var(--app-surface-2)', borderColor: 'var(--app-border)' }}
-        >
-          <div className="flex items-center gap-3 min-w-0">
+              <div className="flex gap-2">
+                {canNativeShare && (
+                  <AppButton
+                    size="sm"
+                    className="flex-1"
+                    leftIcon={<Share2 className="w-3.5 h-3.5" />}
+                    onClick={handleNativeShare}
+                  >
+                    {t('shareNowBtn')}
+                  </AppButton>
+                )}
+                <AppButton
+                  size="sm"
+                  variant={canNativeShare ? 'secondary' : 'primary'}
+                  className="flex-1"
+                  leftIcon={<Copy className="w-3.5 h-3.5" />}
+                  onClick={handleCopyLink}
+                >
+                  {t('copyLinkBtn')}
+                </AppButton>
+              </div>
+            </div>
+
+            {/* Secondary: WhatsApp Text Summary */}
+            <button
+              type="button"
+              onClick={handleCopyWhatsApp}
+              className="w-full p-3.5 rounded-[var(--radius-lg)] border flex items-center gap-3 text-left cursor-pointer transition-opacity hover:opacity-90"
+              style={{ background: 'var(--bg-subtle)', borderColor: 'var(--border-subtle)' }}
+            >
+              <div
+                className="w-10 h-10 rounded-[var(--radius-md)] flex items-center justify-center shrink-0"
+                style={{
+                  background: 'var(--status-success-soft)',
+                  color: 'var(--status-success)',
+                }}
+              >
+                <MessageCircle className="w-5 h-5" />
+              </div>
+              <div className="min-w-0">
+                <p className="text-sm font-bold truncate">{t('shareWaTitle')}</p>
+                <p className="text-xs mt-0.5 truncate" style={{ color: 'var(--text-muted)' }}>
+                  {t('shareWaDesc')}
+                </p>
+              </div>
+            </button>
+
+            {/* Backup File */}
+            <AppButton
+              fullWidth
+              variant="secondary"
+              leftIcon={<Download className="w-4 h-4" />}
+              onClick={handleExportJson}
+            >
+              {t('exportJson')}
+            </AppButton>
+          </div>
+        ) : (
+          <div className="space-y-3.5">
+            <p className="text-xs leading-relaxed" style={{ color: 'var(--text-muted)' }}>
+              {t('shareReceiveGuide')}
+            </p>
+
+            {/* Paste Link Box (Best for Android -> iOS PWA) */}
             <div
-              className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0"
-              style={{ background: 'var(--app-success-soft)', color: 'var(--app-success)' }}
+              className="p-3.5 rounded-[var(--radius-lg)] border space-y-3"
+              style={{ background: 'var(--bg-subtle)', borderColor: 'var(--border-subtle)' }}
             >
-              <MessageCircle className="w-5 h-5" />
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  className="field-input flex-1"
+                  value={linkInput}
+                  onChange={(e) => setLinkInput(e.target.value)}
+                  placeholder={t('pasteLinkPlaceholder')}
+                />
+                <AppButton
+                  variant="secondary"
+                  className="shrink-0"
+                  leftIcon={<ClipboardPaste className="w-4 h-4" />}
+                  onClick={handlePasteFromClipboard}
+                >
+                  {t('pasteBtn')}
+                </AppButton>
+              </div>
+
+              {decodedPreview ? (
+                <div
+                  className="rounded-[var(--radius-md)] px-3 py-2.5 border flex items-center gap-2 text-xs"
+                  style={{
+                    background: 'var(--status-success-soft)',
+                    borderColor: 'var(--status-success)',
+                    color: 'var(--status-success)',
+                  }}
+                >
+                  <CheckCircle2 className="w-4 h-4 shrink-0" />
+                  <div className="min-w-0">
+                    <p className="font-bold truncate">{decodedPreview.trip.name}</p>
+                    <p className="text-[11px] opacity-90">
+                      {decodedPreview.trip.destination} • {decodedPreview.trip.daysCount} {t('days')}{' '}
+                      • {decodedPreview.activities.length}{' '}
+                      {lang === 'id' ? 'aktivitas' : 'activities'}
+                    </p>
+                  </div>
+                </div>
+              ) : linkInput.trim().length > 0 ? (
+                <p className="text-xs font-medium" style={{ color: 'var(--status-danger)' }}>
+                  {t('invalidShareLink')}
+                </p>
+              ) : null}
+
+              <AppButton
+                fullWidth
+                loading={importing}
+                disabled={!decodedPreview}
+                onClick={handleImportFromLink}
+              >
+                {t('importTripNowBtn')}
+              </AppButton>
             </div>
-            <div className="min-w-0">
-              <p className="text-sm font-bold truncate">{t('shareWaTitle')}</p>
-              <p className="text-xs mt-0.5 truncate" style={{ color: 'var(--app-text-3)' }}>
-                {t('shareWaDesc')}
-              </p>
-            </div>
+
+            {/* Fallback: Import JSON file */}
+            <AppButton
+              fullWidth
+              variant="secondary"
+              leftIcon={<Upload className="w-4 h-4" />}
+              onClick={() => fileInputRef.current?.click()}
+            >
+              {t('importJson')}
+            </AppButton>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="application/json"
+              className="hidden"
+              onChange={handleImportJson}
+            />
           </div>
-        </button>
-
-        <div className="grid grid-cols-2 gap-2.5 pt-1">
-          <button
-            type="button"
-            onClick={handleExportJson}
-            className="h-12 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
-            style={{ background: 'var(--app-surface)', borderColor: 'var(--app-border)' }}
-          >
-            <Download className="w-4 h-4" />
-            <span>{t('exportJson')}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => fileInputRef.current?.click()}
-            className="h-12 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
-            style={{ background: 'var(--app-surface)', borderColor: 'var(--app-border)' }}
-          >
-            <Upload className="w-4 h-4" />
-            <span>{t('importJson')}</span>
-          </button>
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept="application/json"
-            className="hidden"
-            onChange={handleImportJson}
-          />
-        </div>
+        )}
       </div>
     </BottomSheet>
   );

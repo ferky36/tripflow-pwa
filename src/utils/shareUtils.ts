@@ -90,6 +90,16 @@ export function decodeSharedTripFromHash(hash: string): SharedTripPayload | null
   }
 }
 
+export function decodeSharedTripFromInput(input: string): SharedTripPayload | null {
+  const trimmed = input.trim();
+  if (!trimmed) return null;
+  const match = trimmed.match(/#trip=([^\s]+)/);
+  if (match?.[1]) {
+    return decodeSharedTripFromHash(`#trip=${match[1]}`);
+  }
+  return decodeSharedTripFromHash(trimmed);
+}
+
 export async function importTripPayload(payload: SharedTripPayload): Promise<number> {
   const tripId = await db.trips.add({
     ...payload.trip,

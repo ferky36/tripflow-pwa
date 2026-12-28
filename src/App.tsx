@@ -229,8 +229,6 @@ const AppContent: React.FC = () => {
         <SettingsSheet
           open={settingsSheetOpen}
           onClose={() => setSettingsSheetOpen(false)}
-          onReplaySplash={() => setShowSplash(true)}
-          onOpenWelcome={() => setShowWelcome(true)}
         />
 
         <BottomSheet
