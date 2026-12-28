@@ -146,6 +146,10 @@ const AppContent: React.FC = () => {
     );
   }, [lang, showToast]);
 
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [activeTab]);
+
   if (showWelcome) {
     return (
       <>
@@ -163,11 +167,11 @@ const AppContent: React.FC = () => {
 
   return (
     <div
-      className={`${isMapTab ? 'h-[100dvh] overflow-hidden' : 'min-h-[100dvh]'} w-full flex justify-center overflow-x-clip`}
+      className={`${isMapTab ? 'fixed inset-0 overflow-hidden' : 'min-h-[100dvh]'} w-full flex justify-center overflow-x-clip`}
       style={{ background: 'var(--bg-outer)' }}
     >
       <div
-        className={`w-full max-w-[480px] min-w-0 ${isMapTab ? 'h-[100dvh] overflow-hidden' : 'min-h-[100dvh]'} flex flex-col relative shadow-xl overflow-x-clip`}
+        className={`w-full max-w-[480px] min-w-0 ${isMapTab ? 'h-full overflow-hidden' : 'min-h-[100dvh]'} flex flex-col relative shadow-xl overflow-x-clip`}
         style={{ background: 'var(--bg-canvas)', color: 'var(--text-primary)' }}
       >
         <SplashScreen visible={showSplash} onFinish={handleFinishSplash} />

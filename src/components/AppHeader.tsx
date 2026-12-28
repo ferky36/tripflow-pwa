@@ -24,7 +24,7 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
 
   return (
     <header
-      className="sticky top-0 px-4 pb-2.5 flex items-center justify-between gap-2 border-b surface-glass"
+      className="sticky top-0 shrink-0 px-4 pb-2.5 flex items-center justify-between gap-2 border-b surface-glass"
       style={{
         zIndex: 'var(--z-nav)',
         paddingTop: `calc(10px + ${SAFE_AREA_TOP})`,
