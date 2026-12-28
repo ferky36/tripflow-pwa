@@ -194,7 +194,13 @@ function mapsResolverDevPlugin(): Plugin {
       });
 
       const localShortStore = new Map<string, string>();
-      const allowedShortenerHosts = new Set(['is.gd', 'v.gd', 'tinyurl.com', 'www.tinyurl.com']);
+      const allowedShortenerHosts = new Set([
+        'da.gd',
+        'is.gd',
+        'v.gd',
+        'tinyurl.com',
+        'www.tinyurl.com',
+      ]);
 
       server.middlewares.use('/api/shorten', async (req, res) => {
         res.setHeader('Content-Type', 'application/json');
@@ -216,30 +222,26 @@ function mapsResolverDevPlugin(): Plugin {
               return;
             }
 
-            // Try is.gd then tinyurl; fall back to local in-memory #s= store in dev
+            // Ad-free shortener chain (da.gd -> is.gd -> v.gd); fallback to local #s= store in dev
+            const encoded = encodeURIComponent(target.toString());
+            const providers = [
+              { url: `https://da.gd/s?url=${encoded}`, prefix: 'https://da.gd/' },
+              { url: `https://is.gd/create.php?format=simple&url=${encoded}`, prefix: 'https://is.gd/' },
+              { url: `https://v.gd/create.php?format=simple&url=${encoded}`, prefix: 'https://v.gd/' },
+            ];
             let shortUrl: string | null = null;
-            try {
-              const r = await fetch(
-                `https://is.gd/create.php?format=simple&url=${encodeURIComponent(target.toString())}`
-              );
-              if (r.ok) {
-                const txt = (await r.text()).trim();
-                if (txt.startsWith('https://is.gd/')) shortUrl = txt;
-              }
-            } catch {
-              // fallback
-            }
-            if (!shortUrl) {
+            for (const provider of providers) {
               try {
-                const r = await fetch(
-                  `https://tinyurl.com/api-create.php?url=${encodeURIComponent(target.toString())}`
-                );
+                const r = await fetch(provider.url, { headers: { Accept: 'text/plain' } });
                 if (r.ok) {
                   const txt = (await r.text()).trim();
-                  if (txt.startsWith('https://tinyurl.com/')) shortUrl = txt;
+                  if (txt.startsWith(provider.prefix)) {
+                    shortUrl = txt;
+                    break;
+                  }
                 }
               } catch {
-                // fallback
+                // try next
               }
             }
             if (!shortUrl) {

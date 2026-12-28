@@ -226,7 +226,7 @@ export const ActivityFormSheet: React.FC<ActivityFormSheetProps> = ({
               <Trash2 className="w-4 h-4" />
             </AppButton>
           )}
-          <AppButton fullWidth loading={saving} onClick={handleSubmit}>
+          <AppButton className="flex-1 min-w-0" loading={saving} onClick={handleSubmit}>
             {t('saveTimeline')}
           </AppButton>
         </div>

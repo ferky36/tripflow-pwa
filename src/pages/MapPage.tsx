@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
-import { Car, MapPin, Navigation, Route } from 'lucide-react';
+import { Car, ExternalLink, MapPin, Maximize2, Minimize2, Navigation, Route, X } from 'lucide-react';
 import { db } from '../db/database';
 import { useApp } from '../context/AppContext';
 import type { Activity, TabId, Trip } from '../types/models';
@@ -20,7 +20,7 @@ import {
   type RouteLegMetric,
 } from '../utils/routeMetrics';
 import { AppButton, EmptyState, Snackbar } from '../components/ui';
-import { triggerHapticLight } from '../platform/safeArea';
+import { SAFE_AREA_TOP, triggerHapticLight } from '../platform/safeArea';
 import { optimizeDayRouteOrder, type RouteSlotPatch } from '../utils/routeOptimizer';
 import { RouteStopList } from '../components/map/RouteStopList';
 
@@ -35,6 +35,7 @@ export const MapPage: React.FC<MapPageProps> = ({ trip, onNavigateTab }) => {
   const { t, lang, showToast } = useApp();
   const [dayFilter, setDayFilter] = useState<number>(0); // 0 = all days
   const [selectedId, setSelectedId] = useState<number | null>(null);
+  const [mapExpanded, setMapExpanded] = useState(false);
   const [routeUndoSnapshot, setRouteUndoSnapshot] = useState<{
     savedKm: number;
     snapshot: RouteSlotPatch[];
@@ -47,7 +48,26 @@ export const MapPage: React.FC<MapPageProps> = ({ trip, onNavigateTab }) => {
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
   const mapInstanceRef = useRef<L.Map | null>(null);
   const layerGroupRef = useRef<L.LayerGroup | null>(null);
+  const markersRef = useRef<
+    Map<number, { marker: L.Marker; pinBg: string; pinLabel: string; isDone: boolean }>
+  >(new Map());
   const attemptedResolveRef = useRef<Set<number>>(new Set());
+
+  const createPinIcon = (pinBg: string, pinLabel: string, isDone: boolean, isActive: boolean) => {
+    const size = isActive ? 36 : 28;
+    const half = size / 2;
+    const opacity = isActive ? '1' : isDone ? '0.85' : '1';
+    const fontSize = isActive ? (isDone ? '16px' : '14px') : isDone ? '14px' : '12px';
+    const shadow = isActive
+      ? `0 0 0 6px ${pinBg}44, 0 4px 12px rgba(0,0,0,0.38)`
+      : '0 3px 8px rgba(0,0,0,0.28)';
+    return L.divIcon({
+      className: 'custom-pin-icon',
+      html: `<div style="width:${size}px;height:${size}px;border-radius:9999px;background:${pinBg};opacity:${opacity};color:#FFFFFF;border:${isActive ? '3px' : '2.5px'} solid #FFFFFF;box-shadow:${shadow};display:flex;align-items:center;justify-content:center;font-weight:800;font-size:${fontSize};transition:all 150ms ease;">${pinLabel}</div>`,
+      iconSize: [size, size],
+      iconAnchor: [half, half],
+    });
+  };
 
   const activitiesQuery = useLiveQuery(async () => {
     if (!trip.id) return [];
@@ -112,6 +132,11 @@ export const MapPage: React.FC<MapPageProps> = ({ trip, onNavigateTab }) => {
         (a) => typeof a.lat === 'number' && typeof a.lng === 'number'
       ),
     [filteredActivities]
+  );
+
+  const selectedActivity = useMemo(
+    () => (selectedId !== null ? filteredActivities.find((a) => a.id === selectedId) ?? null : null),
+    [filteredActivities, selectedId]
   );
 
   const distinctDaysInView = useMemo(
@@ -184,6 +209,16 @@ export const MapPage: React.FC<MapPageProps> = ({ trip, onNavigateTab }) => {
     };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Re-measure Leaflet canvas when expanded/collapsed
+  useEffect(() => {
+    const map = mapInstanceRef.current;
+    if (!map) return;
+    const timer = window.setTimeout(() => {
+      if (mapInstanceRef.current === map) map.invalidateSize();
+    }, 220);
+    return () => window.clearTimeout(timer);
+  }, [mapExpanded]);
+
   // Render separate color-coded numbered pins & polylines per day (zero cross-day lines)
   useEffect(() => {
     const map = mapInstanceRef.current;
@@ -191,6 +226,7 @@ export const MapPage: React.FC<MapPageProps> = ({ trip, onNavigateTab }) => {
     if (!map || !layer) return;
 
     layer.clearLayers();
+    markersRef.current.clear();
     if (pinnedActivities.length === 0) {
       const frame = requestAnimationFrame(() => {
         if (mapInstanceRef.current !== map) return;
@@ -221,18 +257,15 @@ export const MapPage: React.FC<MapPageProps> = ({ trip, onNavigateTab }) => {
         const isDone = Boolean(act.completed);
         const pinBg = isDone ? '#16A34A' : color;
         const pinLabel = isDone ? '✓' : `${idx + 1}`;
-        const pinOpacity = isDone ? '0.88' : '1';
-        const icon = L.divIcon({
-          className: 'custom-pin-icon',
-          html: `<div style="width:28px;height:28px;border-radius:9999px;background:${pinBg};opacity:${pinOpacity};color:#FFFFFF;border:2.5px solid #FFFFFF;box-shadow:0 3px 8px rgba(0,0,0,0.28);display:flex;align-items:center;justify-content:center;font-weight:700;font-size:${isDone ? '14px' : '12px'};">${pinLabel}</div>`,
-          iconSize: [28, 28],
-          iconAnchor: [14, 14],
-        });
+        const icon = createPinIcon(pinBg, pinLabel, isDone, false);
 
         const marker = L.marker(pt, { icon }).addTo(layer);
         marker.on('click', () => {
           if (act.id !== undefined) setSelectedId(act.id);
         });
+        if (act.id !== undefined) {
+          markersRef.current.set(act.id, { marker, pinBg, pinLabel, isDone });
+        }
       });
 
       const roadPath = dayGeometries.get(dayNum);
@@ -267,10 +300,29 @@ export const MapPage: React.FC<MapPageProps> = ({ trip, onNavigateTab }) => {
     return () => cancelAnimationFrame(frame);
   }, [pinnedActivities, filteredActivities, dayGeometries, trip.destination]);
 
+  // Highlight active pin smoothly in-place without triggering fitBounds reset
+  useEffect(() => {
+    markersRef.current.forEach(({ marker, pinBg, pinLabel, isDone }, id) => {
+      const isActive = selectedId !== null && id === selectedId;
+      marker.setIcon(createPinIcon(pinBg, pinLabel, isDone, isActive));
+      marker.setZIndexOffset(isActive ? 1000 : 0);
+    });
+  }, [selectedId, pinnedActivities]);
+
   const handleSelectStop = (act: Activity) => {
     if (act.id !== undefined) setSelectedId(act.id);
     if (typeof act.lat === 'number' && typeof act.lng === 'number' && mapInstanceRef.current) {
-      mapInstanceRef.current.panTo([act.lat, act.lng], { animate: true });
+      mapInstanceRef.current.flyTo([act.lat, act.lng], Math.max(mapInstanceRef.current.getZoom(), 15), {
+        duration: 0.45,
+      });
+      triggerHapticLight();
+    } else {
+      showToast(
+        lang === 'id'
+          ? 'Stop ini belum punya pin peta — tempel link Google Maps di Timeline'
+          : 'This stop has no map pin yet — paste a Google Maps link in Timeline',
+        'info'
+      );
     }
   };
 
@@ -388,32 +440,27 @@ export const MapPage: React.FC<MapPageProps> = ({ trip, onNavigateTab }) => {
         ))}
       </div>
 
-      {/* Free OpenStreetMap Canvas with Multi-Day Color-Coded Routes (isolated stacking context) */}
+      {/* Sticky OpenStreetMap Canvas (stays visible while scrolling stop list) */}
       <div
-        className="relative isolate z-0 rounded-[var(--radius-lg)] overflow-hidden border"
+        className="sticky z-20 py-1"
         style={{
-          height: pinnedActivities.length > 0 ? '280px' : '180px',
-          borderColor: 'var(--border-subtle)',
-          background: 'var(--bg-subtle)',
+          top: `calc(60px + ${SAFE_AREA_TOP})`,
+          background: 'var(--bg-canvas)',
         }}
       >
-        <div ref={mapContainerRef} className="w-full h-full" />
         <div
-          className="absolute top-3 left-3 z-[400] px-2.5 py-1 rounded-[var(--radius-sm)] text-[11px] font-semibold border pointer-events-none"
+          className="relative isolate z-0 rounded-[var(--radius-lg)] overflow-hidden border transition-[height] duration-200"
           style={{
-            background: 'var(--bg-surface)',
+            height:
+              pinnedActivities.length > 0 ? (mapExpanded ? '340px' : '220px') : '160px',
             borderColor: 'var(--border-subtle)',
-            color: 'var(--text-primary)',
-            boxShadow: 'var(--shadow-sm)',
+            background: 'var(--bg-subtle)',
+            boxShadow: 'var(--shadow-md)',
           }}
         >
-          {trip.destination} • {filteredActivities.length} {t('stopsLabel')}
-        </div>
-
-        {/* Multi-day color legend */}
-        {dayFilter === 0 && pinnedDays.length > 1 && (
+          <div ref={mapContainerRef} className="w-full h-full" />
           <div
-            className="absolute bottom-3 left-3 z-[400] px-2.5 py-1 rounded-[var(--radius-sm)] border flex items-center gap-2.5 text-[11px] font-semibold pointer-events-none"
+            className="absolute top-2.5 left-2.5 z-[400] px-2.5 py-1 rounded-[var(--radius-sm)] text-[11px] font-semibold border pointer-events-none"
             style={{
               background: 'var(--bg-surface)',
               borderColor: 'var(--border-subtle)',
@@ -421,19 +468,113 @@ export const MapPage: React.FC<MapPageProps> = ({ trip, onNavigateTab }) => {
               boxShadow: 'var(--shadow-sm)',
             }}
           >
-            {pinnedDays.map((d) => (
-              <span key={d} className="inline-flex items-center gap-1">
-                <span
-                  className="w-2 h-2 rounded-full"
-                  style={{ background: getDayColor(d) }}
-                />
-                <span>
-                  {t('dayLabel')} {d}
-                </span>
-              </span>
-            ))}
+            {trip.destination} • {filteredActivities.length} {t('stopsLabel')}
           </div>
-        )}
+
+          {/* Expand / Collapse map height button */}
+          {pinnedActivities.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setMapExpanded((v) => !v)}
+              aria-label={mapExpanded ? 'Perkecil peta' : 'Perbesar peta'}
+              className="absolute bottom-2.5 right-2.5 z-[400] w-8 h-8 rounded-[var(--radius-sm)] border flex items-center justify-center cursor-pointer transition-opacity hover:opacity-90"
+              style={{
+                background: 'var(--bg-surface)',
+                borderColor: 'var(--border-subtle)',
+                color: 'var(--text-primary)',
+                boxShadow: 'var(--shadow-sm)',
+              }}
+            >
+              {mapExpanded ? (
+                <Minimize2 className="w-3.5 h-3.5" aria-hidden="true" />
+              ) : (
+                <Maximize2 className="w-3.5 h-3.5" aria-hidden="true" />
+              )}
+            </button>
+          )}
+
+          {/* Active Selected Stop Overlay Banner (or Multi-day color legend) */}
+          {selectedActivity ? (
+            <div
+              className="absolute bottom-2.5 left-2.5 right-12 z-[400] px-2.5 py-1.5 rounded-[var(--radius-md)] border flex items-center justify-between gap-2"
+              style={{
+                background: 'var(--bg-surface)',
+                borderColor: getDayColor(selectedActivity.dayNumber),
+                boxShadow: 'var(--shadow-md)',
+              }}
+            >
+              <div className="min-w-0 flex items-center gap-2">
+                <span
+                  className="w-2.5 h-2.5 rounded-full shrink-0"
+                  style={{
+                    background: selectedActivity.completed
+                      ? 'var(--status-success)'
+                      : getDayColor(selectedActivity.dayNumber),
+                  }}
+                />
+                <div className="min-w-0">
+                  <p
+                    className="text-xs font-bold truncate leading-tight"
+                    style={{ color: 'var(--text-primary)' }}
+                  >
+                    {selectedActivity.time} • {selectedActivity.title}
+                  </p>
+                  <p
+                    className="text-[10px] truncate leading-tight mt-0.5"
+                    style={{ color: 'var(--text-muted)' }}
+                  >
+                    {selectedActivity.location}
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center gap-1 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => openGoogleMaps(selectedActivity)}
+                  className="px-2 py-1 rounded-[var(--radius-sm)] text-[10px] font-bold inline-flex items-center gap-0.5 cursor-pointer"
+                  style={{
+                    background: 'var(--brand-primary-soft)',
+                    color: 'var(--brand-primary)',
+                  }}
+                >
+                  <span>Maps</span>
+                  <ExternalLink className="w-2.5 h-2.5" aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSelectedId(null)}
+                  aria-label="Tutup info stop"
+                  className="w-6 h-6 rounded-[var(--radius-sm)] flex items-center justify-center cursor-pointer"
+                  style={{ color: 'var(--text-muted)' }}
+                >
+                  <X className="w-3.5 h-3.5" aria-hidden="true" />
+                </button>
+              </div>
+            </div>
+          ) : dayFilter === 0 && pinnedDays.length > 1 ? (
+            <div
+              className="absolute bottom-2.5 left-2.5 z-[400] px-2.5 py-1 rounded-[var(--radius-sm)] border flex items-center gap-2.5 text-[11px] font-semibold pointer-events-none"
+              style={{
+                background: 'var(--bg-surface)',
+                borderColor: 'var(--border-subtle)',
+                color: 'var(--text-primary)',
+                boxShadow: 'var(--shadow-sm)',
+              }}
+            >
+              {pinnedDays.map((d) => (
+                <span key={d} className="inline-flex items-center gap-1">
+                  <span
+                    className="w-2 h-2 rounded-full"
+                    style={{ background: getDayColor(d) }}
+                  />
+                  <span>
+                    {t('dayLabel')} {d}
+                  </span>
+                </span>
+              ))}
+            </div>
+          ) : null}
+        </div>
       </div>
 
       {/* Total Distance & Travel Time Summary (Per Day & Overall) */}
@@ -516,7 +657,7 @@ export const MapPage: React.FC<MapPageProps> = ({ trip, onNavigateTab }) => {
 
       {/* Single-Day Route Actions (Optimize + Open Google Maps) */}
       {(singleDayRouteUrl || (dayFilter > 0 && filteredActivities.length >= 3)) && (
-        <div className="flex gap-2">
+        <div className="flex items-center gap-2 min-w-0">
           {dayFilter > 0 && filteredActivities.length >= 3 && (
             <AppButton
               variant="secondary"
@@ -529,7 +670,7 @@ export const MapPage: React.FC<MapPageProps> = ({ trip, onNavigateTab }) => {
           )}
           {singleDayRouteUrl && (
             <AppButton
-              fullWidth
+              className="flex-1 min-w-0"
               leftIcon={<Navigation className="w-4 h-4" />}
               onClick={() => window.open(singleDayRouteUrl, '_blank', 'noopener')}
             >

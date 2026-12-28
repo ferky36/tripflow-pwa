@@ -161,11 +161,11 @@ const AppContent: React.FC = () => {
 
   return (
     <div
-      className="min-h-[100dvh] w-full flex justify-center"
+      className="min-h-[100dvh] w-full flex justify-center overflow-x-clip"
       style={{ background: 'var(--bg-outer)' }}
     >
       <div
-        className="w-full max-w-[480px] min-h-[100dvh] flex flex-col relative shadow-xl"
+        className="w-full max-w-[480px] min-w-0 min-h-[100dvh] flex flex-col relative shadow-xl overflow-x-clip"
         style={{ background: 'var(--bg-canvas)', color: 'var(--text-primary)' }}
       >
         <SplashScreen visible={showSplash} onFinish={handleFinishSplash} />
@@ -187,7 +187,7 @@ const AppContent: React.FC = () => {
         >
           <main
             key={refreshTick}
-            className="flex-1"
+            className="flex-1 min-w-0"
             style={{ paddingBottom: `calc(88px + ${SAFE_AREA_BOTTOM})` }}
           >
             {activeTrip && activeTab === 'timeline' && (

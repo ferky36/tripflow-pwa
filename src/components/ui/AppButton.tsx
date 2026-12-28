@@ -68,7 +68,7 @@ export const AppButton: React.FC<AppButtonProps> = ({
       aria-busy={loading || undefined}
       whileTap={isDisabled ? undefined : { scale: 0.97 }}
       transition={{ duration: MOTION_DURATION.micro }}
-      className={`inline-flex items-center justify-center font-semibold cursor-pointer select-none transition-opacity focus-ring-visible disabled:opacity-55 disabled:cursor-not-allowed ${
+      className={`inline-flex items-center justify-center min-w-0 max-w-full font-semibold cursor-pointer select-none transition-opacity focus-ring-visible disabled:opacity-55 disabled:cursor-not-allowed ${
         SIZE_CLASSES[size]
       } ${fullWidth ? 'w-full' : ''} ${className}`}
       style={{ ...VARIANT_STYLES[variant], ...style }}

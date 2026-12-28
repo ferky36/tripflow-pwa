@@ -327,7 +327,7 @@ export function isShortShareLinkInput(input: string): boolean {
   const trimmed = input.trim();
   return (
     /#s=[A-Za-z0-9]{4,16}/.test(trimmed) ||
-    /https?:\/\/(?:is\.gd|v\.gd|(?:www\.)?tinyurl\.com)\/[A-Za-z0-9_-]+/i.test(trimmed)
+    /(?:https?:\/\/)?(?:da\.gd|is\.gd|v\.gd|(?:www\.)?tinyurl\.com)\/[A-Za-z0-9_-]+/i.test(trimmed)
   );
 }
 
@@ -389,9 +389,9 @@ export async function decodeSharedTripFromInput(input: string): Promise<SharedTr
     return decodeSharedTripFromHash(`#${directMatch[1]}=${directMatch[2]}`);
   }
 
-  // External shortener link (is.gd / v.gd / tinyurl.com) -> unwrap via /api/shorten?resolve=
+  // External shortener link (da.gd / is.gd / v.gd / tinyurl.com) -> unwrap via /api/shorten?resolve=
   const shortMatch = trimmed.match(
-    /(?:https?:\/\/)?(?:is\.gd|v\.gd|(?:www\.)?tinyurl\.com)\/[A-Za-z0-9_-]+/i
+    /(?:https?:\/\/)?(?:da\.gd|is\.gd|v\.gd|(?:www\.)?tinyurl\.com)\/[A-Za-z0-9_-]+/i
   );
   if (shortMatch) {
     const normalizedShort = shortMatch[0].startsWith('http')

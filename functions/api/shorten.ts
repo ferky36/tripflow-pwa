@@ -16,7 +16,13 @@ interface Env {
   TRIP_SHARES?: KVNamespaceLike;
 }
 
-const ALLOWED_SHORTENER_HOSTS = new Set(['is.gd', 'v.gd', 'tinyurl.com', 'www.tinyurl.com']);
+const ALLOWED_SHORTENER_HOSTS = new Set([
+  'da.gd',
+  'is.gd',
+  'v.gd',
+  'tinyurl.com',
+  'www.tinyurl.com',
+]);
 const ID_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
 const KV_TTL_SECONDS = 60 * 60 * 24 * 30; // 30 days
 
@@ -63,33 +69,34 @@ function isAllowedShortenerUrl(raw: string): URL | null {
   }
 }
 
+/**
+ * Ad-free shortener chain (direct 301/302 redirects preserving #t= hash fragments,
+ * zero mobile interstitial ads on iOS Safari & Android Chrome).
+ */
 async function shortenExternal(longUrl: string): Promise<string | null> {
-  // 1. Try is.gd (fast, ~20-char link, preserves #hash fragments on redirect)
-  try {
-    const res = await fetch(
-      `https://is.gd/create.php?format=simple&url=${encodeURIComponent(longUrl)}`,
-      { method: 'GET', headers: { Accept: 'text/plain' } }
-    );
-    if (res.ok) {
-      const text = (await res.text()).trim();
-      if (text.startsWith('https://is.gd/')) return text;
-    }
-  } catch {
-    // fall through to tinyurl
-  }
+  const encoded = encodeURIComponent(longUrl);
+  const providers: Array<{ url: string; prefix: string }> = [
+    { url: `https://da.gd/s?url=${encoded}`, prefix: 'https://da.gd/' },
+    { url: `https://is.gd/create.php?format=simple&url=${encoded}`, prefix: 'https://is.gd/' },
+    { url: `https://v.gd/create.php?format=simple&url=${encoded}`, prefix: 'https://v.gd/' },
+  ];
 
-  // 2. Fallback: TinyURL
-  try {
-    const res = await fetch(
-      `https://tinyurl.com/api-create.php?url=${encodeURIComponent(longUrl)}`,
-      { method: 'GET', headers: { Accept: 'text/plain' } }
-    );
-    if (res.ok) {
-      const text = (await res.text()).trim();
-      if (text.startsWith('https://tinyurl.com/')) return text;
+  for (const provider of providers) {
+    try {
+      const res = await fetch(provider.url, {
+        method: 'GET',
+        headers: {
+          Accept: 'text/plain',
+          'User-Agent': 'Mozilla/5.0 (compatible; TripFlow/1.0)',
+        },
+      });
+      if (res.ok) {
+        const text = (await res.text()).trim();
+        if (text.startsWith(provider.prefix)) return text;
+      }
+    } catch {
+      // try next ad-free provider
     }
-  } catch {
-    // ignore
   }
 
   return null;
