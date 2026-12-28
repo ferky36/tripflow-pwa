@@ -159,13 +159,15 @@ const AppContent: React.FC = () => {
     );
   }
 
+  const isMapTab = activeTab === 'map';
+
   return (
     <div
-      className="min-h-[100dvh] w-full flex justify-center overflow-x-clip"
+      className={`${isMapTab ? 'h-[100dvh] overflow-hidden' : 'min-h-[100dvh]'} w-full flex justify-center overflow-x-clip`}
       style={{ background: 'var(--bg-outer)' }}
     >
       <div
-        className="w-full max-w-[480px] min-w-0 min-h-[100dvh] flex flex-col relative shadow-xl overflow-x-clip"
+        className={`w-full max-w-[480px] min-w-0 ${isMapTab ? 'h-[100dvh] overflow-hidden' : 'min-h-[100dvh]'} flex flex-col relative shadow-xl overflow-x-clip`}
         style={{ background: 'var(--bg-canvas)', color: 'var(--text-primary)' }}
       >
         <SplashScreen visible={showSplash} onFinish={handleFinishSplash} />
@@ -179,21 +181,13 @@ const AppContent: React.FC = () => {
           onOpenSettings={() => setSettingsSheetOpen(true)}
         />
 
-        <PullToRefresh
-          onRefresh={handlePullRefresh}
-          labelPull={lang === 'id' ? 'Tarik untuk muat ulang' : 'Pull to refresh'}
-          labelRelease={lang === 'id' ? 'Lepas untuk perbarui' : 'Release to refresh'}
-          labelRefreshing={lang === 'id' ? 'Memperbarui...' : 'Refreshing...'}
-        >
+        {isMapTab ? (
           <main
             key={refreshTick}
-            className="flex-1 min-w-0"
-            style={{ paddingBottom: `calc(88px + ${SAFE_AREA_BOTTOM})` }}
+            className="flex-1 min-h-0 min-w-0 flex flex-col overflow-hidden"
+            style={{ paddingBottom: `calc(68px + ${SAFE_AREA_BOTTOM})` }}
           >
-            {activeTrip && activeTab === 'timeline' && (
-              <TimelinePage trip={activeTrip} onNavigateTab={handleNavigateTab} />
-            )}
-            {activeTrip && activeTab === 'map' && (
+            {activeTrip && (
               <Suspense
                 fallback={
                   <div className="px-4 pt-3.5">
@@ -204,10 +198,27 @@ const AppContent: React.FC = () => {
                 <MapPage trip={activeTrip} onNavigateTab={handleNavigateTab} />
               </Suspense>
             )}
-            {activeTrip && activeTab === 'budget' && <BudgetPage trip={activeTrip} />}
-            {activeTrip && activeTab === 'docs' && <DocsPage trip={activeTrip} />}
           </main>
-        </PullToRefresh>
+        ) : (
+          <PullToRefresh
+            onRefresh={handlePullRefresh}
+            labelPull={lang === 'id' ? 'Tarik untuk muat ulang' : 'Pull to refresh'}
+            labelRelease={lang === 'id' ? 'Lepas untuk perbarui' : 'Release to refresh'}
+            labelRefreshing={lang === 'id' ? 'Memperbarui...' : 'Refreshing...'}
+          >
+            <main
+              key={refreshTick}
+              className="flex-1 min-w-0"
+              style={{ paddingBottom: `calc(88px + ${SAFE_AREA_BOTTOM})` }}
+            >
+              {activeTrip && activeTab === 'timeline' && (
+                <TimelinePage trip={activeTrip} onNavigateTab={handleNavigateTab} />
+              )}
+              {activeTrip && activeTab === 'budget' && <BudgetPage trip={activeTrip} />}
+              {activeTrip && activeTab === 'docs' && <DocsPage trip={activeTrip} />}
+            </main>
+          </PullToRefresh>
+        )}
 
         <BottomNavigation
           activeTab={activeTab}

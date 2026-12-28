@@ -20,7 +20,7 @@ import {
   type RouteLegMetric,
 } from '../utils/routeMetrics';
 import { AppButton, EmptyState, Snackbar } from '../components/ui';
-import { SAFE_AREA_TOP, triggerHapticLight } from '../platform/safeArea';
+import { triggerHapticLight } from '../platform/safeArea';
 import { optimizeDayRouteOrder, type RouteSlotPatch } from '../utils/routeOptimizer';
 import { RouteStopList } from '../components/map/RouteStopList';
 
@@ -209,13 +209,24 @@ export const MapPage: React.FC<MapPageProps> = ({ trip, onNavigateTab }) => {
     };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Re-measure Leaflet canvas when expanded/collapsed
+  // Keep Leaflet tiles & center crisp whenever map container resizes (expand/collapse or orientation change)
   useEffect(() => {
+    const el = mapContainerRef.current;
     const map = mapInstanceRef.current;
-    if (!map) return;
-    const timer = window.setTimeout(() => {
-      if (mapInstanceRef.current === map) map.invalidateSize();
-    }, 220);
+    if (!el || !map) return;
+
+    const handleResize = () => {
+      if (mapInstanceRef.current === map) {
+        map.invalidateSize({ pan: false });
+      }
+    };
+
+    if (typeof ResizeObserver !== 'undefined') {
+      const ro = new ResizeObserver(handleResize);
+      ro.observe(el);
+      return () => ro.disconnect();
+    }
+    const timer = window.setTimeout(handleResize, 220);
     return () => window.clearTimeout(timer);
   }, [mapExpanded]);
 
@@ -394,15 +405,12 @@ export const MapPage: React.FC<MapPageProps> = ({ trip, onNavigateTab }) => {
   );
 
   return (
-    <div
-      className="screen-animate flex flex-col px-4 pt-2.5"
-      style={{
-        height: `calc(100dvh - 132px - ${SAFE_AREA_TOP} - env(safe-area-inset-bottom, 0px))`,
-        minHeight: '420px',
-      }}
-    >
+    <div className="screen-animate flex-1 min-h-0 flex flex-col overflow-hidden px-4 pt-2.5">
       {/* Fixed Top Pane: Day Filter Chips + Always-Visible Map Canvas */}
-      <div className="shrink-0 space-y-2.5 pb-2.5">
+      <div
+        className="shrink-0 space-y-2.5 pb-2.5 border-b"
+        style={{ borderColor: 'var(--border-subtle)' }}
+      >
         {/* Day Filter Chips (auto-center on click) */}
         <div className="flex items-center gap-2 overflow-x-auto no-scrollbar">
           <button
@@ -448,12 +456,16 @@ export const MapPage: React.FC<MapPageProps> = ({ trip, onNavigateTab }) => {
           ))}
         </div>
 
-        {/* Always-Visible OpenStreetMap Canvas */}
+        {/* Always-Visible OpenStreetMap Canvas (responsive height safe for expand on all screen sizes) */}
         <div
           className="relative isolate z-0 rounded-[var(--radius-lg)] overflow-hidden border transition-[height] duration-200"
           style={{
             height:
-              pinnedActivities.length > 0 ? (mapExpanded ? '320px' : '210px') : '150px',
+              pinnedActivities.length > 0
+                ? mapExpanded
+                  ? 'clamp(250px, 46dvh, 360px)'
+                  : 'clamp(175px, 28dvh, 225px)'
+                : '145px',
             borderColor: 'var(--border-subtle)',
             background: 'var(--bg-subtle)',
             boxShadow: 'var(--shadow-md)',
@@ -579,7 +591,7 @@ export const MapPage: React.FC<MapPageProps> = ({ trip, onNavigateTab }) => {
       </div>
 
       {/* Independently Scrollable Bottom Pane: Distance Summary + Actions + Route Stops */}
-      <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain space-y-3 pb-4 -mx-4 px-4">
+      <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain space-y-3 pt-2.5 pb-6 -mx-4 px-4">
         {/* Total Distance & Travel Time Summary (Per Day & Overall) */}
         {routeSummary.overall && (
           <div
