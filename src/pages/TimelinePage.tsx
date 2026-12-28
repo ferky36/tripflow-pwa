@@ -26,6 +26,12 @@ import {
   type ActivitySubmitPayload,
 } from '../components/timeline/ActivityFormSheet';
 import { MoveDaySheet } from '../components/timeline/MoveDaySheet';
+import {
+  ExpenseFormSheet,
+  type ExpenseInitialDraft,
+  type ExpenseSubmitPayload,
+} from '../components/budget/ExpenseFormSheet';
+import { mapActivityCategoryToExpenseCategory } from '../utils/budgetAnalytics';
 
 interface TimelinePageProps {
   trip: Trip;
@@ -34,13 +40,16 @@ interface TimelinePageProps {
 
 export const TimelinePage: React.FC<TimelinePageProps> = ({ trip, onNavigateTab }) => {
   const { t, formatMoney, showToast, lang } = useApp();
-  const [selectedDay, setSelectedDay] = useState(1);
+  const [selectedDay, setSelectedDay] = useState(1); // 0 = All Days
   const [sheetOpen, setSheetOpen] = useState(false);
   const [sheetSession, setSheetSession] = useState(0);
   const [editingActivity, setEditingActivity] = useState<Activity | null>(null);
   const [movingActivity, setMovingActivity] = useState<Activity | null>(null);
   const [moveSheetOpen, setMoveSheetOpen] = useState(false);
   const [moveSession, setMoveSession] = useState(0);
+  const [expenseSheetOpen, setExpenseSheetOpen] = useState(false);
+  const [expenseSession, setExpenseSession] = useState(0);
+  const [expenseDraft, setExpenseDraft] = useState<ExpenseInitialDraft | null>(null);
   const [confirmDeleteDay, setConfirmDeleteDay] = useState(false);
   const [deletedUndoItem, setDeletedUndoItem] = useState<Activity | null>(null);
   const [routeUndoSnapshot, setRouteUndoSnapshot] = useState<{
@@ -49,32 +58,78 @@ export const TimelinePage: React.FC<TimelinePageProps> = ({ trip, onNavigateTab 
   } | null>(null);
   const [legMetrics, setLegMetrics] = useState<Map<string, RouteLegMetric>>(() => new Map());
 
-  const safeSelectedDay = Math.min(selectedDay, Math.max(1, trip.daysCount));
+  const safeSelectedDay =
+    selectedDay === 0 ? 0 : Math.min(selectedDay, Math.max(1, trip.daysCount));
 
   const activitiesQuery = useLiveQuery(async () => {
     if (!trip.id) return [];
     return db.activities.where('tripId').equals(trip.id).sortBy('sortOrder');
   }, [trip.id]);
 
-  const activities = useMemo(() => activitiesQuery ?? [], [activitiesQuery]);
+  const membersQuery = useLiveQuery(async () => {
+    if (!trip.id) return [];
+    return db.members.where('tripId').equals(trip.id).toArray();
+  }, [trip.id]);
 
-  const dayActivities = useMemo(
-    () =>
-      activities
-        .filter((a) => a.dayNumber === safeSelectedDay)
-        .sort((a, b) => a.sortOrder - b.sortOrder || a.time.localeCompare(b.time)),
-    [activities, safeSelectedDay]
-  );
+  const expensesQuery = useLiveQuery(async () => {
+    if (!trip.id) return [];
+    return db.expenses.where('tripId').equals(trip.id).toArray();
+  }, [trip.id]);
+
+  const activities = useMemo(() => activitiesQuery ?? [], [activitiesQuery]);
+  const members = useMemo(() => membersQuery ?? [], [membersQuery]);
+  const expenses = useMemo(() => expensesQuery ?? [], [expensesQuery]);
+
+  const actualByActivityId = useMemo(() => {
+    const map = new Map<number, number>();
+    for (const exp of expenses) {
+      if (typeof exp.activityId === 'number') {
+        map.set(exp.activityId, (map.get(exp.activityId) ?? 0) + Math.max(0, exp.amount || 0));
+      }
+    }
+    return map;
+  }, [expenses]);
+
+  const dayActivities = useMemo(() => {
+    if (safeSelectedDay === 0) {
+      return [...activities].sort(
+        (a, b) => a.dayNumber - b.dayNumber || a.sortOrder - b.sortOrder || a.time.localeCompare(b.time)
+      );
+    }
+    return activities
+      .filter((a) => a.dayNumber === safeSelectedDay)
+      .sort((a, b) => a.sortOrder - b.sortOrder || a.time.localeCompare(b.time));
+  }, [activities, safeSelectedDay]);
 
   useEffect(() => {
     let cancelled = false;
-    void fetchHybridDayLegs(dayActivities).then((m) => {
-      if (!cancelled) setLegMetrics(m);
-    });
+    const loadLegs = async () => {
+      if (safeSelectedDay !== 0) {
+        const m = await fetchHybridDayLegs(dayActivities);
+        if (!cancelled) setLegMetrics(m);
+        return;
+      }
+      const byDay = new Map<number, Activity[]>();
+      for (const act of dayActivities) {
+        const arr = byDay.get(act.dayNumber) ?? [];
+        arr.push(act);
+        byDay.set(act.dayNumber, arr);
+      }
+      const merged = new Map<string, RouteLegMetric>();
+      const results = await Promise.all(
+        Array.from(byDay.values()).map((list) => fetchHybridDayLegs(list))
+      );
+      if (cancelled) return;
+      for (const map of results) {
+        map.forEach((v, k) => merged.set(k, v));
+      }
+      setLegMetrics(merged);
+    };
+    void loadLegs();
     return () => {
       cancelled = true;
     };
-  }, [dayActivities]);
+  }, [dayActivities, safeSelectedDay]);
 
   const focusActivity = dayActivities[0] ?? activities[0] ?? null;
   const dayTotalCost = dayActivities.reduce((sum, a) => sum + (a.estimatedCost || 0), 0);
@@ -110,6 +165,46 @@ export const TimelinePage: React.FC<TimelinePageProps> = ({ trip, onNavigateTab 
     setMoveSheetOpen(true);
   };
 
+  const openLogExpenseForActivity = (act: Activity) => {
+    setExpenseDraft({
+      title: act.title,
+      amount: act.estimatedCost > 0 ? act.estimatedCost : undefined,
+      category: mapActivityCategoryToExpenseCategory(act.category),
+      dayNumber: act.dayNumber,
+      activityId: act.id,
+    });
+    setExpenseSession((s) => s + 1);
+    setExpenseSheetOpen(true);
+  };
+
+  const handleSaveQuickExpense = async (payload: ExpenseSubmitPayload) => {
+    if (!trip.id) return;
+    await db.expenses.add({
+      title: payload.title,
+      amount: payload.amount,
+      category: payload.category,
+      dayNumber: payload.dayNumber,
+      activityId: payload.activityId,
+      paidByMemberId: payload.paidByMemberId,
+      splitAmongMemberIds: payload.splitAmongMemberIds,
+      splitMode: payload.splitMode,
+      exactShares: payload.exactShares,
+      items: payload.items,
+      taxPercent: payload.taxPercent,
+      servicePercent: payload.servicePercent,
+      discountAmount: payload.discountAmount,
+      discountType: payload.discountType,
+      discountValue: payload.discountValue,
+      tripId: trip.id,
+      date: new Date().toISOString().slice(0, 10),
+    });
+    triggerHapticLight();
+    showToast(
+      lang === 'id' ? 'Biaya aktual dicatat ke Budget!' : 'Actual expense logged to Budget!',
+      'success'
+    );
+  };
+
   const normalizeDayOrder = async (tripId: number, dayNumber: number) => {
     const allInDay = (await db.activities.where('tripId').equals(tripId).toArray()).filter(
       (a) => a.dayNumber === dayNumber
@@ -127,13 +222,15 @@ export const TimelinePage: React.FC<TimelinePageProps> = ({ trip, onNavigateTab 
       await normalizeDayOrder(trip.id, editingActivity.dayNumber);
       showToast(lang === 'id' ? 'Aktivitas diperbarui!' : 'Activity updated!', 'success');
     } else {
+      const targetDay = safeSelectedDay === 0 ? 1 : safeSelectedDay;
+      const countInTarget = activities.filter((a) => a.dayNumber === targetDay).length;
       await db.activities.add({
         ...payload,
         tripId: trip.id,
-        dayNumber: safeSelectedDay,
-        sortOrder: dayActivities.length,
+        dayNumber: targetDay,
+        sortOrder: countInTarget,
       });
-      await normalizeDayOrder(trip.id, safeSelectedDay);
+      await normalizeDayOrder(trip.id, targetDay);
       showToast(lang === 'id' ? 'Aktivitas ditambahkan!' : 'Activity added!', 'success');
     }
     triggerHapticLight();
@@ -160,8 +257,8 @@ export const TimelinePage: React.FC<TimelinePageProps> = ({ trip, onNavigateTab 
     showToast(lang === 'id' ? 'Aktivitas dipulihkan' : 'Activity restored', 'info');
   };
 
-  const handleReorder = async (index: number, delta: -1 | 1) => {
-    const updates = computeSwapWithTime(dayActivities, index, delta);
+  const handleReorder = async (index: number, delta: -1 | 1, dayList: Activity[] = dayActivities) => {
+    const updates = computeSwapWithTime(dayList, index, delta);
     if (!updates) return;
 
     await db.transaction('rw', db.activities, async () => {
@@ -326,8 +423,30 @@ export const TimelinePage: React.FC<TimelinePageProps> = ({ trip, onNavigateTab 
         </div>
       )}
 
-      {/* Horizontal Day Switcher */}
+      {/* Horizontal Day Switcher (All Days + Day 1..N + Add Day) */}
       <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
+        <button
+          type="button"
+          onClick={(e) => {
+            setSelectedDay(0);
+            e.currentTarget.scrollIntoView({
+              behavior: 'smooth',
+              inline: 'center',
+              block: 'nearest',
+            });
+          }}
+          className="px-3.5 py-2 rounded-[var(--radius-md)] shrink-0 flex flex-col items-start cursor-pointer transition-colors min-w-[78px] min-h-[44px] focus-ring-visible"
+          style={{
+            background: safeSelectedDay === 0 ? 'var(--brand-primary)' : 'var(--bg-surface)',
+            color: safeSelectedDay === 0 ? 'var(--brand-on-primary)' : 'var(--text-secondary)',
+            border: `1px solid ${safeSelectedDay === 0 ? 'var(--brand-primary)' : 'var(--border-subtle)'}`,
+          }}
+        >
+          <span className="text-xs font-bold leading-none">{t('allDays')}</span>
+          <span className="text-[10px] mt-1 opacity-80">
+            {trip.daysCount} {t('days')}
+          </span>
+        </button>
         {daysArray.map((dayNum) => {
           const active = dayNum === safeSelectedDay;
           return (
@@ -377,7 +496,9 @@ export const TimelinePage: React.FC<TimelinePageProps> = ({ trip, onNavigateTab 
       <div className="flex items-center justify-between gap-2">
         <div className="min-w-0">
           <h3 className="text-sm font-bold truncate" style={{ color: 'var(--text-primary)' }}>
-            {t('dayLabel')} {safeSelectedDay} — {trip.destination}
+            {safeSelectedDay === 0
+              ? `${t('allDays')} — ${trip.destination}`
+              : `${t('dayLabel')} ${safeSelectedDay} — ${trip.destination}`}
           </h3>
           <p className="text-xs tabular-nums-strict" style={{ color: 'var(--text-muted)' }}>
             {dayActivities.length} {lang === 'id' ? 'aktivitas' : 'activities'}
@@ -388,7 +509,7 @@ export const TimelinePage: React.FC<TimelinePageProps> = ({ trip, onNavigateTab 
           </p>
         </div>
         <div className="flex items-center gap-1.5 shrink-0">
-          {trip.daysCount > 1 && (
+          {safeSelectedDay > 0 && trip.daysCount > 1 && (
             <IconButton
               size="sm"
               variant="danger"
@@ -404,8 +525,8 @@ export const TimelinePage: React.FC<TimelinePageProps> = ({ trip, onNavigateTab 
         </div>
       </div>
 
-      {/* 1-Tap Route Optimization Bar (shown when day has >= 3 pinned stops) */}
-      {pinnedInDayCount >= 3 && (
+      {/* 1-Tap Route Optimization Bar (shown when single day has >= 3 pinned stops) */}
+      {safeSelectedDay > 0 && pinnedInDayCount >= 3 && (
         <div
           className="rounded-[var(--radius-md)] px-3 py-2 border flex items-center justify-between gap-2"
           style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
@@ -435,6 +556,79 @@ export const TimelinePage: React.FC<TimelinePageProps> = ({ trip, onNavigateTab 
           actionLabel={t('newActivity')}
           onAction={openNewSheet}
         />
+      ) : safeSelectedDay === 0 ? (
+        <div className="space-y-4">
+          {daysArray.map((dayNum) => {
+            const groupItems = dayActivities.filter((a) => a.dayNumber === dayNum);
+            if (groupItems.length === 0) return null;
+            const groupEst = groupItems.reduce((s, a) => s + (a.estimatedCost || 0), 0);
+            const dateLabel = getDayDateLabel(dayNum);
+            return (
+              <div key={dayNum} className="space-y-2.5">
+                <div className="flex items-center justify-between gap-2 px-0.5 pt-1">
+                  <span className="text-xs font-bold" style={{ color: 'var(--text-primary)' }}>
+                    {t('dayLabel')} {dayNum}
+                    {dateLabel ? ` • ${dateLabel}` : ''}
+                  </span>
+                  <span
+                    className="text-[11px] font-semibold tabular-nums-strict"
+                    style={{ color: 'var(--text-muted)' }}
+                  >
+                    {groupItems.length} {lang === 'id' ? 'aktivitas' : 'stops'} • Est.{' '}
+                    {formatMoney(groupEst)}
+                  </span>
+                </div>
+                <AnimatePresence initial={false}>
+                  {groupItems.map((act, idx) => {
+                    const nextAct = idx < groupItems.length - 1 ? groupItems[idx + 1] : undefined;
+                    const leg = nextAct ? legMetrics.get(makeLegKey(act.id, nextAct.id)) : undefined;
+                    return (
+                      <m.div
+                        key={`all-${dayNum}-${act.id}`}
+                        initial={{ opacity: 0, y: 8 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        transition={getStaggerTransition(idx)}
+                        className="space-y-2"
+                      >
+                        <ActivityCard
+                          activity={act}
+                          isFirst={idx === 0}
+                          isLast={idx === groupItems.length - 1}
+                          isPastSchedule={
+                            !act.completed &&
+                            isActivityPastSchedule(trip.startDate, act.dayNumber, act.time)
+                          }
+                          actualSpent={act.id !== undefined ? actualByActivityId.get(act.id) ?? 0 : 0}
+                          onToggleComplete={handleToggleComplete}
+                          onLogExpense={openLogExpenseForActivity}
+                          onEdit={openEditSheet}
+                          onDelete={handleDeleteActivity}
+                          onReorder={(delta) => handleReorder(idx, delta, groupItems)}
+                          onMoveDay={openMoveSheet}
+                          onOpenMaps={openGoogleMaps}
+                        />
+                        {leg && (
+                          <div className="flex items-center justify-center">
+                            <span
+                              className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-medium tabular-nums-strict"
+                              style={{
+                                background: 'var(--bg-subtle)',
+                                color: 'var(--text-secondary)',
+                              }}
+                            >
+                              <Car className="w-3 h-3 shrink-0" aria-hidden="true" />
+                              <span>{formatLegMetric(leg, lang)}</span>
+                            </span>
+                          </div>
+                        )}
+                      </m.div>
+                    );
+                  })}
+                </AnimatePresence>
+              </div>
+            );
+          })}
+        </div>
       ) : (
         <div className="space-y-2.5">
           <AnimatePresence initial={false}>
@@ -457,7 +651,9 @@ export const TimelinePage: React.FC<TimelinePageProps> = ({ trip, onNavigateTab 
                       !act.completed &&
                       isActivityPastSchedule(trip.startDate, act.dayNumber, act.time)
                     }
+                    actualSpent={act.id !== undefined ? actualByActivityId.get(act.id) ?? 0 : 0}
                     onToggleComplete={handleToggleComplete}
+                    onLogExpense={openLogExpenseForActivity}
                     onEdit={openEditSheet}
                     onDelete={handleDeleteActivity}
                     onReorder={(delta) => handleReorder(idx, delta)}
@@ -505,6 +701,18 @@ export const TimelinePage: React.FC<TimelinePageProps> = ({ trip, onNavigateTab 
         allActivities={activities}
         onClose={() => setMoveSheetOpen(false)}
         onMove={handleMoveToDay}
+      />
+
+      {/* Quick Log Actual Expense directly from a Schedule Activity */}
+      <ExpenseFormSheet
+        key={`schedule-exp-${expenseSession}`}
+        open={expenseSheetOpen}
+        editingExpense={null}
+        initialDraft={expenseDraft}
+        daysCount={trip.daysCount}
+        members={members}
+        onClose={() => setExpenseSheetOpen(false)}
+        onSave={handleSaveQuickExpense}
       />
 
       <ConfirmationDialog

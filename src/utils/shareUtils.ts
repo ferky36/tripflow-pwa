@@ -110,6 +110,7 @@ function packV2(p: SharedTripPayload): unknown[] {
       e.paidByIndex,
       e.splitIndices,
       e.date,
+      e.dayNumber ?? 0,
     ]),
     p.packingItems.map((pi) => [
       pi.text,
@@ -166,6 +167,7 @@ function unpackV2(raw: unknown): SharedTripPayload | null {
         paidByIndex: Number(e[3]) || 0,
         splitIndices: Array.isArray(e[4]) ? (e[4] as number[]) : [],
         date: String(e[5] ?? ''),
+        ...(typeof e[6] === 'number' && e[6] > 0 ? { dayNumber: e[6] } : {}),
       }))
     : [];
 
@@ -261,6 +263,7 @@ export async function exportTripPayload(tripId: number): Promise<SharedTripPaylo
         .map((id) => memberIndexMap.get(id))
         .filter((x): x is number => x !== undefined),
       date: e.date,
+      ...(typeof e.dayNumber === 'number' && e.dayNumber > 0 ? { dayNumber: e.dayNumber } : {}),
     })),
     packingItems: packingItems.map((p) => ({
       text: p.text,
@@ -448,6 +451,7 @@ export async function importTripPayload(payload: SharedTripPayload): Promise<num
             ? e.splitIndices.map((idx) => memberIds[idx]).filter(Boolean)
             : memberIds,
         date: e.date,
+        ...(typeof e.dayNumber === 'number' && e.dayNumber > 0 ? { dayNumber: e.dayNumber } : {}),
       }))
     );
   }

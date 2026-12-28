@@ -9,6 +9,7 @@ import {
   ExternalLink,
   MapPin,
   Pencil,
+  Receipt,
   Trash2,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
@@ -21,7 +22,9 @@ interface ActivityCardProps {
   isFirst: boolean;
   isLast: boolean;
   isPastSchedule?: boolean;
+  actualSpent?: number;
   onToggleComplete: (activity: Activity) => void;
+  onLogExpense?: (activity: Activity) => void;
   onEdit: (activity: Activity) => void;
   onDelete: (activity: Activity) => void;
   onReorder: (delta: -1 | 1) => void;
@@ -34,7 +37,9 @@ export const ActivityCard: React.FC<ActivityCardProps> = ({
   isFirst,
   isLast,
   isPastSchedule = false,
+  actualSpent = 0,
   onToggleComplete,
+  onLogExpense,
   onEdit,
   onDelete,
   onReorder,
@@ -199,22 +204,57 @@ export const ActivityCard: React.FC<ActivityCardProps> = ({
       )}
 
       <div
-        className="mt-3 pt-2.5 border-t flex items-center justify-between text-xs"
+        className="mt-3 pt-2.5 border-t flex items-center justify-between gap-2 text-xs flex-wrap"
         style={{ borderColor: 'var(--border-subtle)' }}
         onClick={(e) => e.stopPropagation()}
       >
-        <span className="font-bold tabular-nums-strict" style={{ color: 'var(--text-secondary)' }}>
-          {activity.estimatedCost > 0 ? formatMoney(activity.estimatedCost) : 'Gratis / -'}
-        </span>
-        <button
-          type="button"
-          onClick={() => onOpenMaps(activity)}
-          className="font-semibold inline-flex items-center gap-1 cursor-pointer hover:opacity-80 focus-ring-visible rounded"
-          style={{ color: 'var(--brand-primary)' }}
-        >
-          <span>{t('openGmaps')}</span>
-          <ExternalLink className="w-3 h-3" aria-hidden="true" />
-        </button>
+        <div className="flex items-center gap-1.5 flex-wrap min-w-0">
+          <span className="font-bold tabular-nums-strict" style={{ color: 'var(--text-secondary)' }}>
+            {activity.estimatedCost > 0 ? formatMoney(activity.estimatedCost) : 'Gratis / -'}
+          </span>
+          {actualSpent > 0 && (
+            <span
+              className="px-1.5 py-0.5 rounded-[var(--radius-sm)] text-[10px] font-bold tabular-nums-strict"
+              style={{
+                background:
+                  activity.estimatedCost > 0 && actualSpent > activity.estimatedCost
+                    ? 'var(--status-danger-soft)'
+                    : 'var(--status-success-soft)',
+                color:
+                  activity.estimatedCost > 0 && actualSpent > activity.estimatedCost
+                    ? 'var(--status-danger)'
+                    : 'var(--status-success)',
+              }}
+            >
+              {lang === 'id' ? 'Aktual' : 'Actual'}: {formatMoney(actualSpent)}
+            </span>
+          )}
+        </div>
+        <div className="flex items-center gap-2 shrink-0">
+          {onLogExpense && (
+            <button
+              type="button"
+              onClick={() => onLogExpense(activity)}
+              className="font-semibold inline-flex items-center gap-1 px-2 py-1 rounded-[var(--radius-sm)] cursor-pointer hover:opacity-85 focus-ring-visible"
+              style={{
+                background: 'var(--bg-subtle)',
+                color: 'var(--text-primary)',
+              }}
+            >
+              <Receipt className="w-3 h-3" aria-hidden="true" />
+              <span>{lang === 'id' ? '+ Biaya' : '+ Expense'}</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => onOpenMaps(activity)}
+            className="font-semibold inline-flex items-center gap-1 cursor-pointer hover:opacity-80 focus-ring-visible rounded"
+            style={{ color: 'var(--brand-primary)' }}
+          >
+            <span>{t('openGmaps')}</span>
+            <ExternalLink className="w-3 h-3" aria-hidden="true" />
+          </button>
+        </div>
       </div>
     </m.div>
   );

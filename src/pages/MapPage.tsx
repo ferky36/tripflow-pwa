@@ -394,65 +394,66 @@ export const MapPage: React.FC<MapPageProps> = ({ trip, onNavigateTab }) => {
   );
 
   return (
-    <div className="screen-animate px-4 pt-3.5 space-y-3.5">
-      {/* Day Filter Chips (auto-center on click) */}
-      <div className="flex items-center gap-2 overflow-x-auto no-scrollbar">
-        <button
-          type="button"
-          onClick={(e) => {
-            setDayFilter(0);
-            e.currentTarget.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
-          }}
-          className="px-3.5 py-2 rounded-full text-xs font-bold shrink-0 cursor-pointer transition-colors focus-ring-visible"
-          style={{
-            background: dayFilter === 0 ? 'var(--brand-primary)' : 'var(--bg-surface)',
-            color: dayFilter === 0 ? 'var(--brand-on-primary)' : 'var(--text-secondary)',
-            border: `1px solid ${dayFilter === 0 ? 'var(--brand-primary)' : 'var(--border-subtle)'}`,
-          }}
-        >
-          {t('allDays')}
-        </button>
-        {daysArray.map((d) => (
+    <div
+      className="screen-animate flex flex-col px-4 pt-2.5"
+      style={{
+        height: `calc(100dvh - 132px - ${SAFE_AREA_TOP} - env(safe-area-inset-bottom, 0px))`,
+        minHeight: '420px',
+      }}
+    >
+      {/* Fixed Top Pane: Day Filter Chips + Always-Visible Map Canvas */}
+      <div className="shrink-0 space-y-2.5 pb-2.5">
+        {/* Day Filter Chips (auto-center on click) */}
+        <div className="flex items-center gap-2 overflow-x-auto no-scrollbar">
           <button
-            key={d}
             type="button"
             onClick={(e) => {
-              setDayFilter(d);
+              setDayFilter(0);
               e.currentTarget.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
             }}
-            className="px-3.5 py-2 rounded-full text-xs font-semibold shrink-0 cursor-pointer transition-colors focus-ring-visible inline-flex items-center gap-1.5"
+            className="px-3.5 py-1.5 rounded-full text-xs font-bold shrink-0 cursor-pointer transition-colors focus-ring-visible"
             style={{
-              background: dayFilter === d ? getDayColor(d) : 'var(--bg-surface)',
-              color: dayFilter === d ? '#FFFFFF' : 'var(--text-secondary)',
-              border: `1px solid ${dayFilter === d ? getDayColor(d) : 'var(--border-subtle)'}`,
+              background: dayFilter === 0 ? 'var(--brand-primary)' : 'var(--bg-surface)',
+              color: dayFilter === 0 ? 'var(--brand-on-primary)' : 'var(--text-secondary)',
+              border: `1px solid ${dayFilter === 0 ? 'var(--brand-primary)' : 'var(--border-subtle)'}`,
             }}
           >
-            {dayFilter !== d && (
-              <span
-                className="w-2 h-2 rounded-full shrink-0"
-                style={{ background: getDayColor(d) }}
-              />
-            )}
-            <span>
-              {t('dayLabel')} {d}
-            </span>
+            {t('allDays')}
           </button>
-        ))}
-      </div>
+          {daysArray.map((d) => (
+            <button
+              key={d}
+              type="button"
+              onClick={(e) => {
+                setDayFilter(d);
+                e.currentTarget.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+              }}
+              className="px-3.5 py-1.5 rounded-full text-xs font-semibold shrink-0 cursor-pointer transition-colors focus-ring-visible inline-flex items-center gap-1.5"
+              style={{
+                background: dayFilter === d ? getDayColor(d) : 'var(--bg-surface)',
+                color: dayFilter === d ? '#FFFFFF' : 'var(--text-secondary)',
+                border: `1px solid ${dayFilter === d ? getDayColor(d) : 'var(--border-subtle)'}`,
+              }}
+            >
+              {dayFilter !== d && (
+                <span
+                  className="w-2 h-2 rounded-full shrink-0"
+                  style={{ background: getDayColor(d) }}
+                />
+              )}
+              <span>
+                {t('dayLabel')} {d}
+              </span>
+            </button>
+          ))}
+        </div>
 
-      {/* Sticky OpenStreetMap Canvas (stays visible while scrolling stop list) */}
-      <div
-        className="sticky z-20 py-1"
-        style={{
-          top: `calc(60px + ${SAFE_AREA_TOP})`,
-          background: 'var(--bg-canvas)',
-        }}
-      >
+        {/* Always-Visible OpenStreetMap Canvas */}
         <div
           className="relative isolate z-0 rounded-[var(--radius-lg)] overflow-hidden border transition-[height] duration-200"
           style={{
             height:
-              pinnedActivities.length > 0 ? (mapExpanded ? '340px' : '220px') : '160px',
+              pinnedActivities.length > 0 ? (mapExpanded ? '320px' : '210px') : '150px',
             borderColor: 'var(--border-subtle)',
             background: 'var(--bg-subtle)',
             boxShadow: 'var(--shadow-md)',
@@ -577,131 +578,134 @@ export const MapPage: React.FC<MapPageProps> = ({ trip, onNavigateTab }) => {
         </div>
       </div>
 
-      {/* Total Distance & Travel Time Summary (Per Day & Overall) */}
-      {routeSummary.overall && (
-        <div
-          className="rounded-[var(--radius-lg)] p-3 border space-y-2"
-          style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
-        >
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2 min-w-0">
-              <div
-                className="w-8 h-8 rounded-[var(--radius-md)] flex items-center justify-center shrink-0"
-                style={{
-                  background: 'var(--brand-primary-soft)',
-                  color: 'var(--brand-primary)',
-                }}
-              >
-                <Car className="w-4 h-4" aria-hidden="true" />
-              </div>
-              <div className="min-w-0">
-                <p className="text-[11px] font-medium" style={{ color: 'var(--text-muted)' }}>
-                  {dayFilter > 0
-                    ? lang === 'id'
-                      ? `Total Jarak ${t('dayLabel')} ${dayFilter}`
-                      : `Day ${dayFilter} Total Distance`
-                    : lang === 'id'
-                      ? `Total Jarak (${routeSummary.perDay.size} hari)`
-                      : `Total Distance (${routeSummary.perDay.size} days)`}
-                </p>
-                <p
-                  className="text-sm font-bold tabular-nums-strict truncate"
-                  style={{ color: 'var(--text-primary)' }}
+      {/* Independently Scrollable Bottom Pane: Distance Summary + Actions + Route Stops */}
+      <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain space-y-3 pb-4 -mx-4 px-4">
+        {/* Total Distance & Travel Time Summary (Per Day & Overall) */}
+        {routeSummary.overall && (
+          <div
+            className="rounded-[var(--radius-lg)] p-3 border space-y-2"
+            style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <div
+                  className="w-8 h-8 rounded-[var(--radius-md)] flex items-center justify-center shrink-0"
+                  style={{
+                    background: 'var(--brand-primary-soft)',
+                    color: 'var(--brand-primary)',
+                  }}
                 >
-                  {formatLegMetric(routeSummary.overall, lang)}
-                </p>
-              </div>
-            </div>
-            <span
-              className="text-[10px] font-semibold px-2 py-0.5 rounded-full shrink-0"
-              style={{ background: 'var(--bg-subtle)', color: 'var(--text-muted)' }}
-            >
-              {routeSummary.overall.source === 'osrm'
-                ? lang === 'id'
-                  ? 'Rute jalan'
-                  : 'Road route'
-                : lang === 'id'
-                  ? 'Estimasi'
-                  : 'Estimate'}
-            </span>
-          </div>
-
-          {dayFilter === 0 && routeSummary.perDay.size > 1 && (
-            <div className="flex items-center gap-1.5 flex-wrap pt-1 border-t" style={{ borderColor: 'var(--border-subtle)' }}>
-              {Array.from(routeSummary.perDay.entries())
-                .sort(([a], [b]) => a - b)
-                .map(([dayNum, metric]) => (
-                  <button
-                    key={dayNum}
-                    type="button"
-                    onClick={() => setDayFilter(dayNum)}
-                    className="inline-flex items-center gap-1.5 px-2 py-1 rounded-[var(--radius-sm)] text-[11px] font-semibold tabular-nums-strict cursor-pointer hover:opacity-80"
-                    style={{ background: 'var(--bg-subtle)', color: 'var(--text-secondary)' }}
+                  <Car className="w-4 h-4" aria-hidden="true" />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-[11px] font-medium" style={{ color: 'var(--text-muted)' }}>
+                    {dayFilter > 0
+                      ? lang === 'id'
+                        ? `Total Jarak ${t('dayLabel')} ${dayFilter}`
+                        : `Day ${dayFilter} Total Distance`
+                      : lang === 'id'
+                        ? `Total Jarak (${routeSummary.perDay.size} hari)`
+                        : `Total Distance (${routeSummary.perDay.size} days)`}
+                  </p>
+                  <p
+                    className="text-sm font-bold tabular-nums-strict truncate"
+                    style={{ color: 'var(--text-primary)' }}
                   >
-                    <span
-                      className="w-2 h-2 rounded-full shrink-0"
-                      style={{ background: getDayColor(dayNum) }}
-                    />
-                    <span>
-                      {t('dayLabel')} {dayNum}:
-                    </span>
-                    <span style={{ color: 'var(--text-primary)' }}>
-                      {metric.distanceKm.toFixed(1).replace('.', lang === 'id' ? ',' : '.')} km
-                    </span>
-                  </button>
-                ))}
+                    {formatLegMetric(routeSummary.overall, lang)}
+                  </p>
+                </div>
+              </div>
+              <span
+                className="text-[10px] font-semibold px-2 py-0.5 rounded-full shrink-0"
+                style={{ background: 'var(--bg-subtle)', color: 'var(--text-muted)' }}
+              >
+                {routeSummary.overall.source === 'osrm'
+                  ? lang === 'id'
+                    ? 'Rute jalan'
+                    : 'Road route'
+                  : lang === 'id'
+                    ? 'Estimasi'
+                    : 'Estimate'}
+              </span>
             </div>
-          )}
-        </div>
-      )}
 
-      {/* Single-Day Route Actions (Optimize + Open Google Maps) */}
-      {(singleDayRouteUrl || (dayFilter > 0 && filteredActivities.length >= 3)) && (
-        <div className="flex items-center gap-2 min-w-0">
-          {dayFilter > 0 && filteredActivities.length >= 3 && (
-            <AppButton
-              variant="secondary"
-              className="shrink-0"
-              leftIcon={<Route className="w-4 h-4" />}
-              onClick={() => void handleOptimizeSelectedDay()}
-            >
-              {lang === 'id' ? 'Optimalkan' : 'Optimize'}
-            </AppButton>
-          )}
-          {singleDayRouteUrl && (
-            <AppButton
-              className="flex-1 min-w-0"
-              leftIcon={<Navigation className="w-4 h-4" />}
-              onClick={() => window.open(singleDayRouteUrl, '_blank', 'noopener')}
-            >
-              {t('openFullRoute')}
-            </AppButton>
-          )}
-        </div>
-      )}
+            {dayFilter === 0 && routeSummary.perDay.size > 1 && (
+              <div className="flex items-center gap-1.5 flex-wrap pt-1 border-t" style={{ borderColor: 'var(--border-subtle)' }}>
+                {Array.from(routeSummary.perDay.entries())
+                  .sort(([a], [b]) => a - b)
+                  .map(([dayNum, metric]) => (
+                    <button
+                      key={dayNum}
+                      type="button"
+                      onClick={() => setDayFilter(dayNum)}
+                      className="inline-flex items-center gap-1.5 px-2 py-1 rounded-[var(--radius-sm)] text-[11px] font-semibold tabular-nums-strict cursor-pointer hover:opacity-80"
+                      style={{ background: 'var(--bg-subtle)', color: 'var(--text-secondary)' }}
+                    >
+                      <span
+                        className="w-2 h-2 rounded-full shrink-0"
+                        style={{ background: getDayColor(dayNum) }}
+                      />
+                      <span>
+                        {t('dayLabel')} {dayNum}:
+                      </span>
+                      <span style={{ color: 'var(--text-primary)' }}>
+                        {metric.distanceKm.toFixed(1).replace('.', lang === 'id' ? ',' : '.')} km
+                      </span>
+                    </button>
+                  ))}
+              </div>
+            )}
+          </div>
+        )}
 
-      {/* Numbered Route Stop List OR Empty State */}
-      {filteredActivities.length > 0 ? (
-        <RouteStopList
-          stops={filteredActivities}
-          tripStartDate={trip.startDate}
-          selectedId={selectedId}
-          legMetrics={legMetrics}
-          dayTotals={routeSummary.perDay}
-          showDayHeaders={dayFilter === 0 && distinctDaysInView.length > 1}
-          onSelectStop={handleSelectStop}
-          onToggleComplete={handleToggleComplete}
-          onOpenMaps={openGoogleMaps}
-        />
-      ) : (
-        <EmptyState
-          icon={<MapPin className="w-7 h-7" />}
-          title={t('noPinsTitle')}
-          description={t('noPinsDesc')}
-          actionLabel={onNavigateTab ? t('editInTimeline') : undefined}
-          onAction={onNavigateTab ? () => onNavigateTab('timeline') : undefined}
-        />
-      )}
+        {/* Single-Day Route Actions (Optimize + Open Google Maps) */}
+        {(singleDayRouteUrl || (dayFilter > 0 && filteredActivities.length >= 3)) && (
+          <div className="flex items-center gap-2 min-w-0">
+            {dayFilter > 0 && filteredActivities.length >= 3 && (
+              <AppButton
+                variant="secondary"
+                className="shrink-0"
+                leftIcon={<Route className="w-4 h-4" />}
+                onClick={() => void handleOptimizeSelectedDay()}
+              >
+                {lang === 'id' ? 'Optimalkan' : 'Optimize'}
+              </AppButton>
+            )}
+            {singleDayRouteUrl && (
+              <AppButton
+                className="flex-1 min-w-0"
+                leftIcon={<Navigation className="w-4 h-4" />}
+                onClick={() => window.open(singleDayRouteUrl, '_blank', 'noopener')}
+              >
+                {t('openFullRoute')}
+              </AppButton>
+            )}
+          </div>
+        )}
+
+        {/* Numbered Route Stop List OR Empty State */}
+        {filteredActivities.length > 0 ? (
+          <RouteStopList
+            stops={filteredActivities}
+            tripStartDate={trip.startDate}
+            selectedId={selectedId}
+            legMetrics={legMetrics}
+            dayTotals={routeSummary.perDay}
+            showDayHeaders={dayFilter === 0 && distinctDaysInView.length > 1}
+            onSelectStop={handleSelectStop}
+            onToggleComplete={handleToggleComplete}
+            onOpenMaps={openGoogleMaps}
+          />
+        ) : (
+          <EmptyState
+            icon={<MapPin className="w-7 h-7" />}
+            title={t('noPinsTitle')}
+            description={t('noPinsDesc')}
+            actionLabel={onNavigateTab ? t('editInTimeline') : undefined}
+            onAction={onNavigateTab ? () => onNavigateTab('timeline') : undefined}
+          />
+        )}
+      </div>
 
       <Snackbar
         open={Boolean(routeUndoSnapshot)}

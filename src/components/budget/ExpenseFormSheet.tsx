@@ -27,6 +27,8 @@ export interface ExpenseSubmitPayload {
   title: string;
   amount: number;
   category: ExpenseCategory;
+  dayNumber?: number;
+  activityId?: number;
   paidByMemberId: number;
   splitAmongMemberIds: number[];
   splitMode: SplitMode;
@@ -39,9 +41,19 @@ export interface ExpenseSubmitPayload {
   discountValue?: number;
 }
 
+export interface ExpenseInitialDraft {
+  title?: string;
+  amount?: number;
+  category?: ExpenseCategory;
+  dayNumber?: number;
+  activityId?: number;
+}
+
 interface ExpenseFormSheetProps {
   open: boolean;
   editingExpense: Expense | null;
+  initialDraft?: ExpenseInitialDraft | null;
+  daysCount: number;
   members: Member[];
   onClose: () => void;
   onSave: (payload: ExpenseSubmitPayload) => Promise<void>;
@@ -51,6 +63,8 @@ interface ExpenseFormSheetProps {
 export const ExpenseFormSheet: React.FC<ExpenseFormSheetProps> = ({
   open,
   editingExpense,
+  initialDraft,
+  daysCount,
   members,
   onClose,
   onSave,
@@ -59,9 +73,18 @@ export const ExpenseFormSheet: React.FC<ExpenseFormSheetProps> = ({
   const { t, lang, formatMoney, showToast } = useApp();
   const allMemberIds = members.map((m) => m.id!).filter(Boolean);
 
-  const [title, setTitle] = useState(editingExpense?.title ?? '');
-  const [amount, setAmount] = useState(editingExpense ? String(editingExpense.amount) : '');
-  const [category, setCategory] = useState<ExpenseCategory>(editingExpense?.category ?? 'Kuliner');
+  const [title, setTitle] = useState(editingExpense?.title ?? initialDraft?.title ?? '');
+  const [amount, setAmount] = useState(() => {
+    if (editingExpense) return String(editingExpense.amount);
+    if (initialDraft?.amount && initialDraft.amount > 0) return String(initialDraft.amount);
+    return '';
+  });
+  const [category, setCategory] = useState<ExpenseCategory>(
+    editingExpense?.category ?? initialDraft?.category ?? 'Kuliner'
+  );
+  const [dayNumber, setDayNumber] = useState<number>(
+    editingExpense?.dayNumber ?? initialDraft?.dayNumber ?? 0
+  );
   const [paidBy, setPaidBy] = useState<number>(
     editingExpense?.paidByMemberId ?? allMemberIds[0] ?? 0
   );
@@ -167,6 +190,8 @@ export const ExpenseFormSheet: React.FC<ExpenseFormSheetProps> = ({
         title: clean,
         amount: finalAmount,
         category,
+        dayNumber: dayNumber > 0 ? dayNumber : undefined,
+        activityId: editingExpense?.activityId ?? initialDraft?.activityId,
         paidByMemberId: paidBy || allMemberIds[0] || 0,
         splitAmongMemberIds: finalSplitIds,
         splitMode,
@@ -184,6 +209,8 @@ export const ExpenseFormSheet: React.FC<ExpenseFormSheetProps> = ({
     }
   };
 
+  const daysList = Array.from({ length: Math.max(1, daysCount) }, (_, i) => i + 1);
+
   return (
     <BottomSheet
       open={open}
@@ -200,12 +227,12 @@ export const ExpenseFormSheet: React.FC<ExpenseFormSheetProps> = ({
                 onClose();
                 onDelete(editingExpense);
               }}
-              className="!px-3.5"
+              className="!px-3.5 shrink-0"
             >
               <Trash2 className="w-4 h-4" />
             </AppButton>
           )}
-          <AppButton fullWidth loading={saving} onClick={handleSubmit}>
+          <AppButton className="flex-1 min-w-0" loading={saving} onClick={handleSubmit}>
             {editingExpense ? t('updateExpense') : t('saveExpense')}
           </AppButton>
         </div>
@@ -252,6 +279,40 @@ export const ExpenseFormSheet: React.FC<ExpenseFormSheetProps> = ({
             </div>
           </FormField>
         </div>
+
+        {/* Trip Day Selector (Umum/Pra-Trip + Hari 1..N) */}
+        <FormField label={lang === 'id' ? 'Untuk Hari' : 'Trip Day'}>
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
+            <button
+              type="button"
+              onClick={() => setDayNumber(0)}
+              className="px-3 py-1.5 rounded-full text-xs font-semibold shrink-0 cursor-pointer transition-colors"
+              style={{
+                background: dayNumber === 0 ? 'var(--brand-primary)' : 'var(--bg-subtle)',
+                color: dayNumber === 0 ? 'var(--brand-on-primary)' : 'var(--text-secondary)',
+              }}
+            >
+              {lang === 'id' ? 'Umum / Pra-Trip' : 'General / Pre-Trip'}
+            </button>
+            {daysList.map((d) => {
+              const active = dayNumber === d;
+              return (
+                <button
+                  key={d}
+                  type="button"
+                  onClick={() => setDayNumber(d)}
+                  className="px-3 py-1.5 rounded-full text-xs font-semibold shrink-0 cursor-pointer transition-colors"
+                  style={{
+                    background: active ? 'var(--brand-primary)' : 'var(--bg-subtle)',
+                    color: active ? 'var(--brand-on-primary)' : 'var(--text-secondary)',
+                  }}
+                >
+                  {t('dayLabel')} {d}
+                </button>
+              );
+            })}
+          </div>
+        </FormField>
 
         <FormField label={t('paidBy')}>
           <div className="select-wrap">

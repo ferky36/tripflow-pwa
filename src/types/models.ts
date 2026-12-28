@@ -70,6 +70,8 @@ export interface Expense {
   discountType?: DiscountType;
   discountValue?: number;
   date: string;
+  dayNumber?: number; // 0/undefined = Umum / Pra-Trip, 1..N = Hari ke-N
+  activityId?: number; // optional link to Schedule activity
   settled?: boolean;
 }
 
@@ -107,6 +109,7 @@ export interface SharedTripPayload {
     paidByIndex: number;
     splitIndices: number[];
     date: string;
+    dayNumber?: number;
   }>;
   packingItems: Array<Omit<PackingItem, 'id' | 'tripId'>>;
   documents: Array<{

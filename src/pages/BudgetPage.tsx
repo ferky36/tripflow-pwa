@@ -21,10 +21,12 @@ import {
 import { BudgetSummaryBento } from '../components/budget/BudgetSummaryBento';
 import {
   ExpenseFormSheet,
+  type ExpenseInitialDraft,
   type ExpenseSubmitPayload,
 } from '../components/budget/ExpenseFormSheet';
 import { MembersSheet } from '../components/budget/MembersSheet';
 import { SplitBillSection } from '../components/budget/SplitBillSection';
+import { computeBudgetAnalytics } from '../utils/budgetAnalytics';
 
 const CURRENCIES: CurrencyCode[] = ['IDR', 'USD', 'JPY', 'SGD', 'EUR', 'MYR', 'THB'];
 
@@ -47,10 +49,12 @@ export const BudgetPage: React.FC<BudgetPageProps> = ({ trip }) => {
     lang,
   } = useApp();
   const [subTab, setSubTab] = useState<'summary' | 'expenses' | 'split'>('summary');
+  const [txDayFilter, setTxDayFilter] = useState<number>(-1); // -1 = all, 0 = pre-trip/general, 1..N = day
 
   const [expenseSheetOpen, setExpenseSheetOpen] = useState(false);
   const [expenseSession, setExpenseSession] = useState(0);
   const [editingExpense, setEditingExpense] = useState<Expense | null>(null);
+  const [expenseDraft, setExpenseDraft] = useState<ExpenseInitialDraft | null>(null);
   const [membersSheetOpen, setMembersSheetOpen] = useState(false);
   const [ratesSheetOpen, setRatesSheetOpen] = useState(false);
 
@@ -68,12 +72,28 @@ export const BudgetPage: React.FC<BudgetPageProps> = ({ trip }) => {
     return db.expenses.where('tripId').equals(trip.id).reverse().toArray();
   }, [trip.id]);
 
+  const activitiesQuery = useLiveQuery(async () => {
+    if (!trip.id) return [];
+    return db.activities.where('tripId').equals(trip.id).toArray();
+  }, [trip.id]);
+
   const members = useMemo(() => membersQuery ?? [], [membersQuery]);
   const expenses = useMemo(() => expensesQuery ?? [], [expensesQuery]);
+  const activities = useMemo(() => activitiesQuery ?? [], [activitiesQuery]);
 
-  const totalActual = useMemo(() => expenses.reduce((s, e) => s + e.amount, 0), [expenses]);
-  const budgetPct =
-    trip.budgetTarget > 0 ? Math.min(100, Math.round((totalActual / trip.budgetTarget) * 100)) : 0;
+  const analytics = useMemo(
+    () => computeBudgetAnalytics(trip, activities, expenses, members.length),
+    [trip, activities, expenses, members.length]
+  );
+  const totalActual = analytics.totalActual;
+
+  const filteredExpenses = useMemo(() => {
+    if (txDayFilter === -1) return expenses;
+    return expenses.filter((e) => {
+      const d = typeof e.dayNumber === 'number' && e.dayNumber >= 1 ? e.dayNumber : 0;
+      return d === txDayFilter;
+    });
+  }, [expenses, txDayFilter]);
 
   const categoryTotals = useMemo(() => {
     const map = new Map<ExpenseCategory, number>();
@@ -94,14 +114,16 @@ export const BudgetPage: React.FC<BudgetPageProps> = ({ trip }) => {
     [members, expenses]
   );
 
-  const openAddExpense = () => {
+  const openAddExpense = (dayNumber?: number) => {
     setEditingExpense(null);
+    setExpenseDraft(dayNumber !== undefined ? { dayNumber } : null);
     setExpenseSession((s) => s + 1);
     setExpenseSheetOpen(true);
   };
 
   const openEditExpense = (exp: Expense) => {
     setEditingExpense(exp);
+    setExpenseDraft(null);
     setExpenseSession((s) => s + 1);
     setExpenseSheetOpen(true);
   };
@@ -113,6 +135,8 @@ export const BudgetPage: React.FC<BudgetPageProps> = ({ trip }) => {
         title: payload.title,
         amount: payload.amount,
         category: payload.category,
+        dayNumber: payload.dayNumber,
+        activityId: payload.activityId,
         paidByMemberId: payload.paidByMemberId,
         splitAmongMemberIds: payload.splitAmongMemberIds,
         splitMode: payload.splitMode,
@@ -130,6 +154,8 @@ export const BudgetPage: React.FC<BudgetPageProps> = ({ trip }) => {
         title: payload.title,
         amount: payload.amount,
         category: payload.category,
+        dayNumber: payload.dayNumber,
+        activityId: payload.activityId,
         paidByMemberId: payload.paidByMemberId,
         splitAmongMemberIds: payload.splitAmongMemberIds,
         splitMode: payload.splitMode,
@@ -222,31 +248,82 @@ export const BudgetPage: React.FC<BudgetPageProps> = ({ trip }) => {
       {subTab === 'summary' && (
         <BudgetSummaryBento
           trip={trip}
-          totalActual={totalActual}
-          budgetPct={budgetPct}
+          analytics={analytics}
           expenseCount={expenses.length}
+          memberCount={members.length}
           categoryTotals={categoryTotals}
           onEditTarget={() => {
             setTargetInput(String(trip.budgetTarget));
             setTargetModalOpen(true);
           }}
           onAddExpense={openAddExpense}
+          onSelectDayTransactions={(dayNum) => {
+            setTxDayFilter(dayNum);
+            setSubTab('expenses');
+          }}
         />
       )}
 
       {/* SUB-TAB 2: TRANSACTIONS */}
       {subTab === 'expenses' && (
         <div className="space-y-3">
+          {/* Day Filter Chips for Transactions */}
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+            <button
+              type="button"
+              onClick={() => setTxDayFilter(-1)}
+              className="px-3 py-1.5 rounded-full text-xs font-semibold shrink-0 cursor-pointer transition-colors"
+              style={{
+                background: txDayFilter === -1 ? 'var(--brand-primary)' : 'var(--bg-surface)',
+                color: txDayFilter === -1 ? 'var(--brand-on-primary)' : 'var(--text-secondary)',
+                border: `1px solid ${txDayFilter === -1 ? 'var(--brand-primary)' : 'var(--border-subtle)'}`,
+              }}
+            >
+              {t('allDays')}
+            </button>
+            <button
+              type="button"
+              onClick={() => setTxDayFilter(0)}
+              className="px-3 py-1.5 rounded-full text-xs font-semibold shrink-0 cursor-pointer transition-colors"
+              style={{
+                background: txDayFilter === 0 ? 'var(--brand-primary)' : 'var(--bg-surface)',
+                color: txDayFilter === 0 ? 'var(--brand-on-primary)' : 'var(--text-secondary)',
+                border: `1px solid ${txDayFilter === 0 ? 'var(--brand-primary)' : 'var(--border-subtle)'}`,
+              }}
+            >
+              {lang === 'id' ? 'Umum / Pra-Trip' : 'General / Pre-Trip'}
+            </button>
+            {Array.from({ length: Math.max(1, trip.daysCount) }, (_, i) => i + 1).map((d) => (
+              <button
+                key={d}
+                type="button"
+                onClick={() => setTxDayFilter(d)}
+                className="px-3 py-1.5 rounded-full text-xs font-semibold shrink-0 cursor-pointer transition-colors"
+                style={{
+                  background: txDayFilter === d ? 'var(--brand-primary)' : 'var(--bg-surface)',
+                  color: txDayFilter === d ? 'var(--brand-on-primary)' : 'var(--text-secondary)',
+                  border: `1px solid ${txDayFilter === d ? 'var(--brand-primary)' : 'var(--border-subtle)'}`,
+                }}
+              >
+                {t('dayLabel')} {d}
+              </button>
+            ))}
+          </div>
+
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold" style={{ color: 'var(--text-muted)' }}>
-              {expenses.length} {t('transactions').toLowerCase()}
+              {filteredExpenses.length} {t('transactions').toLowerCase()}
             </span>
-            <AppButton size="sm" leftIcon={<Plus className="w-3.5 h-3.5" />} onClick={openAddExpense}>
+            <AppButton
+              size="sm"
+              leftIcon={<Plus className="w-3.5 h-3.5" />}
+              onClick={() => openAddExpense(txDayFilter >= 0 ? txDayFilter : undefined)}
+            >
               {t('newExpense')}
             </AppButton>
           </div>
 
-          {expenses.length === 0 ? (
+          {filteredExpenses.length === 0 ? (
             <EmptyState
               icon={<Receipt className="w-7 h-7" />}
               title={lang === 'id' ? 'Belum ada transaksi' : 'No transactions yet'}
@@ -256,11 +333,11 @@ export const BudgetPage: React.FC<BudgetPageProps> = ({ trip }) => {
                   : 'Log meals, transport, or lodging to track your budget.'
               }
               actionLabel={t('newExpense')}
-              onAction={openAddExpense}
+              onAction={() => openAddExpense(txDayFilter >= 0 ? txDayFilter : undefined)}
             />
           ) : (
             <div className="space-y-2.5">
-              {expenses.map((exp, idx) => (
+              {filteredExpenses.map((exp, idx) => (
                 <m.div
                   key={exp.id}
                   initial={{ opacity: 0, y: 8 }}
@@ -271,8 +348,21 @@ export const BudgetPage: React.FC<BudgetPageProps> = ({ trip }) => {
                   style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
                 >
                   <div className="min-w-0">
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex items-center gap-1.5 flex-wrap">
                       <p className="text-sm font-semibold truncate">{exp.title}</p>
+                      <span
+                        className="text-[10px] font-semibold px-1.5 py-0.5 rounded-[var(--radius-sm)] shrink-0"
+                        style={{
+                          background: 'var(--bg-subtle)',
+                          color: 'var(--text-secondary)',
+                        }}
+                      >
+                        {typeof exp.dayNumber === 'number' && exp.dayNumber >= 1
+                          ? `${t('dayLabel')} ${exp.dayNumber}`
+                          : lang === 'id'
+                            ? 'Pra-Trip'
+                            : 'Pre-Trip'}
+                      </span>
                       {exp.splitMode && exp.splitMode !== 'equal' && (
                         <span
                           className="text-[10px] font-semibold px-1.5 py-0.5 rounded-[var(--radius-sm)] shrink-0"
@@ -343,6 +433,8 @@ export const BudgetPage: React.FC<BudgetPageProps> = ({ trip }) => {
         key={expenseSession}
         open={expenseSheetOpen}
         editingExpense={editingExpense}
+        initialDraft={expenseDraft}
+        daysCount={trip.daysCount}
         members={members}
         onClose={() => setExpenseSheetOpen(false)}
         onSave={handleSaveExpense}
