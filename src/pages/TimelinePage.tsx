@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { AnimatePresence } from 'motion/react';
+import { AnimatePresence, m } from 'motion/react';
+import { getStaggerTransition } from '../motion/presets';
 import { Calendar, CalendarPlus, Car, Map as MapIcon, Plus, Ticket, Trash2 } from 'lucide-react';
 import { db } from '../db/database';
 import { useApp } from '../context/AppContext';
@@ -351,7 +352,13 @@ export const TimelinePage: React.FC<TimelinePageProps> = ({ trip, onNavigateTab 
               const nextAct = idx < dayActivities.length - 1 ? dayActivities[idx + 1] : undefined;
               const leg = nextAct ? legMetrics.get(makeLegKey(act.id, nextAct.id)) : undefined;
               return (
-                <div key={act.id} className="space-y-2">
+                <m.div
+                  key={`${safeSelectedDay}-${act.id}`}
+                  initial={{ opacity: 0, y: 8 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={getStaggerTransition(idx)}
+                  className="space-y-2"
+                >
                   <ActivityCard
                     activity={act}
                     isFirst={idx === 0}
@@ -376,7 +383,7 @@ export const TimelinePage: React.FC<TimelinePageProps> = ({ trip, onNavigateTab 
                       </span>
                     </div>
                   )}
-                </div>
+                </m.div>
               );
             })}
           </AnimatePresence>

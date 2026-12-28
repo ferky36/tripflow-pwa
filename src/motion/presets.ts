@@ -81,3 +81,11 @@ export const listItemVariants: Variants = {
     transition: { duration: MOTION_DURATION.card, ease: MOTION_EASE.standard },
   },
 };
+
+export function getStaggerTransition(index: number): Transition {
+  return {
+    duration: MOTION_DURATION.card,
+    delay: Math.min(index, 6) * 0.035,
+    ease: MOTION_EASE.standard,
+  };
+}

@@ -1,5 +1,7 @@
 import React, { useMemo, useState } from 'react';
+import { m } from 'motion/react';
 import { Check, Package, Pencil, Plus, RotateCcw, Trash2, X } from 'lucide-react';
+import { getStaggerTransition } from '../../motion/presets';
 import { db } from '../../db/database';
 import { useApp } from '../../context/AppContext';
 import type { PackingCategory, PackingItem } from '../../types/models';
@@ -271,11 +273,14 @@ export const PackingSection: React.FC<PackingSectionProps> = ({
         />
       ) : (
         <div className="space-y-2">
-          {filteredItems.map((item) => {
+          {filteredItems.map((item, idx) => {
             const isEditing = editingId === item.id;
             return (
-              <div
-                key={item.id}
+              <m.div
+                key={`${activeFilter}-${item.id}`}
+                initial={{ opacity: 0, y: 6 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={getStaggerTransition(idx)}
                 onClick={() => {
                   if (!isEditing && item.id) void handleToggle(item.id, !item.done);
                 }}
@@ -393,7 +398,7 @@ export const PackingSection: React.FC<PackingSectionProps> = ({
                     </div>
                   </>
                 )}
-              </div>
+              </m.div>
             );
           })}
         </div>

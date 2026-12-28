@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { m } from 'motion/react';
 import {
   FileText,
   Hotel,
@@ -9,6 +10,7 @@ import {
   Ticket,
   Train,
 } from 'lucide-react';
+import { getStaggerTransition } from '../../motion/presets';
 import { useApp } from '../../context/AppContext';
 import type { DocCategory, TravelDocument } from '../../types/models';
 import { AppButton, CopyButton, EmptyState, IconButton } from '../ui';
@@ -143,11 +145,14 @@ export const TicketVaultSection: React.FC<TicketVaultSectionProps> = ({
         />
       ) : (
         <div className="space-y-3">
-          {filteredDocs.map((doc) => {
+          {filteredDocs.map((doc, idx) => {
             const hasValidCode = Boolean(doc.bookingCode && doc.bookingCode !== '-');
             return (
-              <div
-                key={doc.id}
+              <m.div
+                key={`${activeFilter}-${doc.id}`}
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={getStaggerTransition(idx)}
                 onClick={() => onPreview(doc)}
                 className="rounded-[var(--radius-lg)] p-4 border cursor-pointer transition-colors"
                 style={{
@@ -245,7 +250,7 @@ export const TicketVaultSection: React.FC<TicketVaultSectionProps> = ({
                     {t('viewTicket')} →
                   </span>
                 </div>
-              </div>
+              </m.div>
             );
           })}
         </div>

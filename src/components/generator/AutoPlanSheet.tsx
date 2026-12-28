@@ -20,6 +20,7 @@ import {
 import { BottomSheet } from '../BottomSheet';
 import { AppButton, FormField } from '../ui';
 import { GeneratedPlanPreview } from './GeneratedPlanPreview';
+import { PlanProcessingView } from './PlanProcessingView';
 
 const STYLE_OPTIONS: Array<{
   value: TravelStyle;
@@ -74,7 +75,7 @@ export const AutoPlanSheet: React.FC<AutoPlanSheetProps> = ({
   onApplied,
 }) => {
   const { t, setActiveTripId, showToast, lang } = useApp();
-  const [step, setStep] = useState<'configure' | 'preview'>('configure');
+  const [step, setStep] = useState<'configure' | 'processing' | 'preview'>('configure');
 
   const [destination, setDestination] = useState('Bali');
   const [startDate, setStartDate] = useState(() => new Date().toISOString().slice(0, 10));
@@ -88,13 +89,25 @@ export const AutoPlanSheet: React.FC<AutoPlanSheetProps> = ({
   const [includePacking, setIncludePacking] = useState(true);
   const [applying, setApplying] = useState(false);
 
-  const runGenerate = (nextSeed: number) => {
+  const runGenerate = (nextSeed: number, withProcessing = false) => {
     const result = generateOfflineItinerary(destination, days, travelers, style, nextSeed);
     setVariationSeed(nextSeed);
     setPlan(result);
     setDraftTripName(result.tripName);
-    setStep('preview');
     triggerHapticLight();
+
+    if (withProcessing) {
+      const reducedMotion =
+        typeof window !== 'undefined' &&
+        window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+      setStep('processing');
+      window.setTimeout(() => {
+        setStep('preview');
+        triggerHapticLight();
+      }, reducedMotion ? 220 : 1200);
+    } else {
+      setStep('preview');
+    }
   };
 
   const handleRemoveDraftActivity = (dayNumber: number, itemTitle: string, itemTime: string) => {
@@ -172,7 +185,7 @@ export const AutoPlanSheet: React.FC<AutoPlanSheetProps> = ({
       : t('genTitle');
 
   const sheetFooter =
-    step === 'preview' && plan ? (
+    step === 'processing' ? undefined : step === 'preview' && plan ? (
       <AppButton
         fullWidth
         size="lg"
@@ -188,7 +201,7 @@ export const AutoPlanSheet: React.FC<AutoPlanSheetProps> = ({
         fullWidth
         size="lg"
         leftIcon={<Compass className="w-4 h-4" />}
-        onClick={() => runGenerate(0)}
+        onClick={() => runGenerate(0, true)}
       >
         {t('generateBtn')}
       </AppButton>
@@ -196,7 +209,13 @@ export const AutoPlanSheet: React.FC<AutoPlanSheetProps> = ({
 
   return (
     <BottomSheet open={open} onClose={onClose} title={sheetTitle} footer={sheetFooter}>
-      {step === 'configure' ? (
+      {step === 'processing' ? (
+        <PlanProcessingView
+          destination={destination.trim() || 'Bali'}
+          days={days}
+          style={style}
+        />
+      ) : step === 'configure' ? (
         <div className="space-y-4 pt-1">
           <p className="text-xs leading-relaxed" style={{ color: 'var(--text-muted)' }}>
             {t('genDesc')}

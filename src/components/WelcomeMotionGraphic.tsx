@@ -2,63 +2,117 @@ import React from 'react';
 import { m } from 'motion/react';
 import { MOTION_EASE } from '../motion/presets';
 
+interface WelcomeMotionGraphicProps {
+  destinationLabel?: string;
+}
+
 /**
- * Lightweight 60fps SVG vector motion graphic for Welcome Onboarding.
- * Uses only GPU-friendly transform, opacity, and SVG pathLength (zero blur filters).
+ * Warm, lightweight 60fps SVG vector motion graphic for Welcome Onboarding.
+ * Uses pure SVG gradients, transform, opacity, and pathLength (zero CSS blur filters).
  */
-export const WelcomeMotionGraphic: React.FC = () => {
+export const WelcomeMotionGraphic: React.FC<WelcomeMotionGraphicProps> = ({
+  destinationLabel,
+}) => {
+  const pillText = destinationLabel?.trim() || 'TripFlow';
+
   return (
     <div
-      className="w-full rounded-[var(--radius-lg)] border overflow-hidden px-4 py-3"
+      className="w-full rounded-[var(--radius-xl)] border overflow-hidden"
       style={{
         background: 'var(--bg-surface)',
         borderColor: 'var(--border-subtle)',
+        boxShadow: 'var(--shadow-sm)',
       }}
       aria-hidden="true"
     >
       <svg
-        viewBox="0 0 320 112"
-        className="w-full h-[104px] block"
+        viewBox="0 0 340 132"
+        className="w-full h-[126px] block"
         fill="none"
         xmlns="http://www.w3.org/2000/svg"
       >
-        {/* Subtle horizon grid */}
+        <defs>
+          <linearGradient id="tfSkyGrad" x1="0" y1="0" x2="340" y2="132" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stopColor="var(--brand-primary)" stopOpacity="0.10" />
+            <stop offset="55%" stopColor="var(--bg-surface)" stopOpacity="0.02" />
+            <stop offset="100%" stopColor="var(--accent-primary)" stopOpacity="0.10" />
+          </linearGradient>
+          <linearGradient id="tfSunGrad" x1="255" y1="18" x2="295" y2="58" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stopColor="var(--accent-primary)" stopOpacity="0.30" />
+            <stop offset="100%" stopColor="var(--accent-primary)" stopOpacity="0.06" />
+          </linearGradient>
+        </defs>
+
+        {/* Soft ambient sky wash */}
+        <rect width="340" height="132" fill="url(#tfSkyGrad)" />
+
+        {/* Warm sun */}
+        <m.circle
+          cx="276"
+          cy="38"
+          r="20"
+          fill="url(#tfSunGrad)"
+          initial={{ scale: 0.85, opacity: 0 }}
+          animate={{ scale: 1, opacity: 1 }}
+          transition={{ duration: 0.55, ease: MOTION_EASE.standard }}
+          style={{ transformOrigin: '276px 38px' }}
+        />
+        <circle cx="276" cy="38" r="9" fill="var(--accent-primary)" fillOpacity="0.22" />
+
+        {/* Subtle drifting clouds */}
+        <m.g
+          initial={{ opacity: 0, x: -8 }}
+          animate={{ opacity: 0.75, x: 0 }}
+          transition={{ duration: 0.7, ease: MOTION_EASE.standard }}
+        >
+          <rect x="34" y="24" width="38" height="10" rx="5" fill="var(--bg-surface)" />
+          <rect x="46" y="19" width="20" height="9" rx="4.5" fill="var(--bg-surface)" />
+        </m.g>
+        <m.g
+          initial={{ opacity: 0, x: 8 }}
+          animate={{ opacity: 0.7, x: 0 }}
+          transition={{ duration: 0.75, delay: 0.1, ease: MOTION_EASE.standard }}
+        >
+          <rect x="196" y="20" width="34" height="9" rx="4.5" fill="var(--bg-surface)" />
+        </m.g>
+
+        {/* Horizon line */}
         <line
-          x1="16"
-          y1="92"
-          x2="304"
-          y2="92"
+          x1="18"
+          y1="108"
+          x2="322"
+          y2="108"
           stroke="var(--border-subtle)"
           strokeWidth="1"
           strokeDasharray="3 4"
         />
 
-        {/* Minimalist mountain & coastline silhouettes */}
+        {/* Layered mountain & coastal silhouettes */}
         <m.path
-          d="M24 92 L62 56 L92 78 L118 62 L148 92 Z"
+          d="M18 108 L64 66 L100 92 L130 72 L166 108 Z"
           fill="var(--brand-primary-soft)"
-          initial={{ opacity: 0, y: 6 }}
+          initial={{ opacity: 0, y: 8 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.45, ease: MOTION_EASE.standard }}
         />
         <m.path
-          d="M190 92 L228 60 L254 78 L276 66 L300 92 Z"
+          d="M192 108 L236 68 L266 90 L292 74 L322 108 Z"
           fill="var(--bg-subtle)"
-          initial={{ opacity: 0, y: 6 }}
+          initial={{ opacity: 0, y: 8 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.5, delay: 0.08, ease: MOTION_EASE.standard }}
         />
 
         {/* Animated route arc */}
         <m.path
-          d="M52 78 C 110 18, 210 18, 268 74"
+          d="M58 92 C 120 22, 222 22, 282 88"
           stroke="var(--brand-primary)"
-          strokeWidth="2.2"
+          strokeWidth="2.4"
           strokeLinecap="round"
           strokeDasharray="5 6"
           initial={{ pathLength: 0, opacity: 0 }}
           animate={{ pathLength: 1, opacity: 1 }}
-          transition={{ duration: 0.85, delay: 0.15, ease: MOTION_EASE.standard }}
+          transition={{ duration: 0.85, delay: 0.14, ease: MOTION_EASE.standard }}
         />
 
         {/* Origin pin */}
@@ -66,60 +120,65 @@ export const WelcomeMotionGraphic: React.FC = () => {
           initial={{ scale: 0.6, opacity: 0 }}
           animate={{ scale: 1, opacity: 1 }}
           transition={{ duration: 0.3, delay: 0.1, ease: MOTION_EASE.standard }}
-          style={{ transformOrigin: '52px 78px' }}
+          style={{ transformOrigin: '58px 92px' }}
         >
-          <circle cx="52" cy="78" r="7" fill="var(--brand-primary-soft)" />
-          <circle cx="52" cy="78" r="3.5" fill="var(--brand-primary)" />
+          <circle cx="58" cy="92" r="7.5" fill="var(--brand-primary-soft)" />
+          <circle cx="58" cy="92" r="3.8" fill="var(--brand-primary)" />
         </m.g>
 
         {/* Destination pin */}
         <m.g
           initial={{ scale: 0.6, opacity: 0 }}
           animate={{ scale: 1, opacity: 1 }}
-          transition={{ duration: 0.35, delay: 0.55, ease: MOTION_EASE.standard }}
-          style={{ transformOrigin: '268px 74px' }}
+          transition={{ duration: 0.35, delay: 0.52, ease: MOTION_EASE.standard }}
+          style={{ transformOrigin: '282px 88px' }}
         >
-          <circle cx="268" cy="74" r="9" fill="var(--accent-soft)" />
-          <circle cx="268" cy="74" r="4.5" fill="var(--accent-primary)" />
+          <circle cx="282" cy="88" r="10" fill="var(--accent-soft)" />
+          <circle cx="282" cy="88" r="4.8" fill="var(--accent-primary)" />
         </m.g>
 
-        {/* Gliding paper plane icon at apex */}
+        {/* Gliding paper plane */}
         <m.g
           initial={{ opacity: 0, x: -24, y: 10 }}
           animate={{ opacity: 1, x: 0, y: 0 }}
-          transition={{ duration: 0.75, delay: 0.25, ease: MOTION_EASE.standard }}
+          transition={{ duration: 0.72, delay: 0.24, ease: MOTION_EASE.standard }}
         >
+          <path d="M160 35 L182 40 L166 47 L164 41 Z" fill="var(--brand-primary)" />
           <path
-            d="M150 30 L170 34 L156 41 L154 35 Z"
-            fill="var(--brand-primary)"
-          />
-          <path
-            d="M156 41 L160 36 L170 34"
+            d="M166 47 L170 42 L182 40"
             stroke="var(--brand-on-primary)"
             strokeWidth="1"
             strokeLinecap="round"
           />
         </m.g>
 
-        {/* Floating travel badge pill (subtle) */}
+        {/* Dynamic live destination pill */}
         <m.g
-          initial={{ opacity: 0, y: 4 }}
+          initial={{ opacity: 0, y: 6 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.4, delay: 0.45, ease: MOTION_EASE.standard }}
+          transition={{ duration: 0.4, delay: 0.42, ease: MOTION_EASE.standard }}
         >
           <rect
-            x="114"
-            y="64"
-            width="92"
-            height="20"
-            rx="10"
+            x="108"
+            y="78"
+            width="124"
+            height="24"
+            rx="12"
             fill="var(--bg-surface-elevated)"
             stroke="var(--border-subtle)"
             strokeWidth="1"
           />
-          <circle cx="126" cy="74" r="3" fill="var(--status-success)" />
-          <rect x="134" y="71.5" width="32" height="5" rx="2.5" fill="var(--border-strong)" />
-          <rect x="171" y="71.5" width="24" height="5" rx="2.5" fill="var(--brand-primary-soft)" />
+          <circle cx="122" cy="90" r="3.5" fill="var(--brand-primary)" />
+          <text
+            x="132"
+            y="94"
+            fill="var(--text-primary)"
+            fontSize="11"
+            fontWeight="700"
+            fontFamily="var(--font-sans)"
+          >
+            {pillText.length > 14 ? `${pillText.slice(0, 13)}…` : pillText}
+          </text>
         </m.g>
       </svg>
     </div>

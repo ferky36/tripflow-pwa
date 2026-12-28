@@ -1,5 +1,7 @@
 import React, { useMemo, useState } from 'react';
+import { m } from 'motion/react';
 import { useLiveQuery } from 'dexie-react-hooks';
+import { getStaggerTransition } from '../motion/presets';
 import { Pencil, Plus, Receipt, SlidersHorizontal, Trash2 } from 'lucide-react';
 import { db } from '../db/database';
 import { useApp } from '../context/AppContext';
@@ -246,9 +248,12 @@ export const BudgetPage: React.FC<BudgetPageProps> = ({ trip }) => {
             />
           ) : (
             <div className="space-y-2.5">
-              {expenses.map((exp) => (
-                <div
+              {expenses.map((exp, idx) => (
+                <m.div
                   key={exp.id}
+                  initial={{ opacity: 0, y: 8 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={getStaggerTransition(idx)}
                   onClick={() => openEditExpense(exp)}
                   className="rounded-[var(--radius-lg)] p-3.5 border flex items-center justify-between gap-2 cursor-pointer transition-colors"
                   style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
@@ -301,7 +306,7 @@ export const BudgetPage: React.FC<BudgetPageProps> = ({ trip }) => {
                       </IconButton>
                     )}
                   </div>
-                </div>
+                </m.div>
               ))}
             </div>
           )}

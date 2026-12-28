@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { m } from 'motion/react';
 import {
   CheckCircle2,
   ChevronDown,
@@ -7,6 +8,7 @@ import {
   RefreshCw,
   Trash2,
 } from 'lucide-react';
+import { getStaggerTransition } from '../../motion/presets';
 import { useApp } from '../../context/AppContext';
 import type { GeneratedPlan } from '../../utils/offlineGenerator';
 import { AnimatedCheckbox, AppButton, AppCard, FormField, IconButton } from '../ui';
@@ -182,8 +184,11 @@ export const GeneratedPlanPreview: React.FC<GeneratedPlanPreviewProps> = ({
           </div>
         ) : (
           dayItems.map((item, idx) => (
-            <div
-              key={`${item.time}-${item.title}-${idx}`}
+            <m.div
+              key={`${safeDay}-${item.time}-${item.title}-${idx}`}
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={getStaggerTransition(idx)}
               className="rounded-[var(--radius-md)] p-3 border flex items-start justify-between gap-2.5"
               style={{ background: 'var(--bg-subtle)', borderColor: 'var(--border-subtle)' }}
             >
@@ -230,7 +235,7 @@ export const GeneratedPlanPreview: React.FC<GeneratedPlanPreviewProps> = ({
               >
                 <Trash2 className="w-3.5 h-3.5" />
               </IconButton>
-            </div>
+            </m.div>
           ))
         )}
       </div>
