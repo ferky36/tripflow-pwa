@@ -35,6 +35,7 @@ describe('parseGoogleMapsInput', () => {
       coords: { lat: -8.82914, lng: 115.08491 },
       placeName: 'Pura Uluwatu',
       isShortLink: false,
+      needsServerResolve: false,
     });
   });
 
@@ -45,6 +46,19 @@ describe('parseGoogleMapsInput', () => {
       coords: undefined,
       placeName: 'Kopi Garut',
       isShortLink: true,
+      needsServerResolve: true,
+    });
+  });
+
+  it('flags modern Google Maps place URLs without inline coordinates for server resolution', () => {
+    const url =
+      'https://www.google.com/maps/place/Hotel+Santika+Premiere+Garut/data=!4m2!3m1!1s0x2e68b0c6204ec589:0x6ffb5cc1e0bacbc7';
+    expect(parseGoogleMapsInput(url)).toEqual({
+      mapsUrl: url,
+      coords: undefined,
+      placeName: 'Hotel Santika Premiere Garut',
+      isShortLink: false,
+      needsServerResolve: true,
     });
   });
 });

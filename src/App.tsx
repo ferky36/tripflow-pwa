@@ -53,8 +53,13 @@ const AppContent: React.FC = () => {
         setActiveTripId(seedId);
       }
 
-      if (window.location.hash.startsWith('#trip=')) {
-        const decoded = decodeSharedTripFromHash(window.location.hash);
+      if (
+        window.location.hash.startsWith('#t=') ||
+        window.location.hash.startsWith('#trip=') ||
+        window.location.hash.startsWith('#s=')
+      ) {
+        const decoded = await decodeSharedTripFromHash(window.location.hash);
+        if (cancelled) return;
         if (decoded) {
           setIncomingShare(decoded);
           setShowWelcome(false);

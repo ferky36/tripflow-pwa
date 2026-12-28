@@ -1,10 +1,11 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   CheckCircle2,
   ClipboardPaste,
   Copy,
   Download,
   Link2,
+  Loader2,
   MessageCircle,
   Share2,
   Upload,
@@ -14,7 +15,7 @@ import type { SharedTripPayload, Trip } from '../types/models';
 import { triggerHapticLight } from '../platform/safeArea';
 import {
   buildWhatsAppSummary,
-  createCompressedShareUrl,
+  createShortShareUrl,
   decodeSharedTripFromInput,
   exportTripPayload,
   importTripPayload,
@@ -32,42 +33,89 @@ export const ShareSheet: React.FC<ShareSheetProps> = ({ open, onClose, trip }) =
   const { t, showToast, setActiveTripId, lang } = useApp();
   const [mode, setMode] = useState<'send' | 'receive'>('send');
   const [linkInput, setLinkInput] = useState('');
+  const [decodedPreview, setDecodedPreview] = useState<SharedTripPayload | null>(null);
+  const [decodingLink, setDecodingLink] = useState(false);
+  const [creatingLink, setCreatingLink] = useState(false);
   const [importing, setImporting] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const canNativeShare =
     typeof navigator !== 'undefined' && typeof navigator.share === 'function';
 
-  const decodedPreview = useMemo(() => decodeSharedTripFromInput(linkInput), [linkInput]);
+  useEffect(() => {
+    const trimmed = linkInput.trim();
+    if (!trimmed) {
+      let active = true;
+      void Promise.resolve().then(() => {
+        if (active) {
+          setDecodedPreview(null);
+          setDecodingLink(false);
+        }
+      });
+      return () => {
+        active = false;
+      };
+    }
+
+    let cancelled = false;
+    void (async () => {
+      setDecodingLink(true);
+      try {
+        const parsed = await decodeSharedTripFromInput(trimmed);
+        if (!cancelled) setDecodedPreview(parsed);
+      } finally {
+        if (!cancelled) setDecodingLink(false);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [linkInput]);
 
   const handleCopyLink = async () => {
     if (!trip?.id) return;
-    const url = await createCompressedShareUrl(trip.id);
-    if (!url) return;
+    setCreatingLink(true);
     try {
-      await navigator.clipboard.writeText(url);
+      const result = await createShortShareUrl(trip.id);
+      if (!result) return;
+      await navigator.clipboard.writeText(result.url);
       triggerHapticLight();
-      showToast(lang === 'id' ? 'Link trip disalin!' : 'Trip link copied!', 'success');
+      showToast(
+        result.shortened
+          ? lang === 'id'
+            ? 'Link pendek trip disalin!'
+            : 'Short trip link copied!'
+          : lang === 'id'
+            ? 'Link trip disalin!'
+            : 'Trip link copied!',
+        'success'
+      );
     } catch {
       showToast(lang === 'id' ? 'Gagal menyalin link' : 'Failed to copy link', 'warning');
+    } finally {
+      setCreatingLink(false);
     }
   };
 
   const handleNativeShare = async () => {
     if (!trip?.id || !canNativeShare) return;
-    const url = await createCompressedShareUrl(trip.id);
-    if (!url) return;
+    setCreatingLink(true);
     try {
+      const result = await createShortShareUrl(trip.id);
+      if (!result) return;
       await navigator.share({
         title: `TripFlow — ${trip.name}`,
         text:
           lang === 'id'
             ? `Salin link ini lalu tempel di menu Terima Trip pada TripFlow:`
             : `Copy this link and paste it in TripFlow → Receive Trip:`,
-        url,
+        url: result.url,
       });
     } catch {
       // user cancelled share dialog
+    } finally {
+      setCreatingLink(false);
     }
   };
 
@@ -204,6 +252,7 @@ export const ShareSheet: React.FC<ShareSheetProps> = ({ open, onClose, trip }) =
                   <AppButton
                     size="sm"
                     className="flex-1"
+                    loading={creatingLink}
                     leftIcon={<Share2 className="w-3.5 h-3.5" />}
                     onClick={handleNativeShare}
                   >
@@ -214,6 +263,7 @@ export const ShareSheet: React.FC<ShareSheetProps> = ({ open, onClose, trip }) =
                   size="sm"
                   variant={canNativeShare ? 'secondary' : 'primary'}
                   className="flex-1"
+                  loading={creatingLink}
                   leftIcon={<Copy className="w-3.5 h-3.5" />}
                   onClick={handleCopyLink}
                 >
@@ -285,7 +335,12 @@ export const ShareSheet: React.FC<ShareSheetProps> = ({ open, onClose, trip }) =
                 </AppButton>
               </div>
 
-              {decodedPreview ? (
+              {decodingLink ? (
+                <div className="flex items-center gap-2 text-xs" style={{ color: 'var(--text-muted)' }}>
+                  <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" style={{ color: 'var(--brand-primary)' }} />
+                  <span>{lang === 'id' ? 'Membuka link trip...' : 'Reading trip link...'}</span>
+                </div>
+              ) : decodedPreview ? (
                 <div
                   className="rounded-[var(--radius-md)] px-3 py-2.5 border flex items-center gap-2 text-xs"
                   style={{

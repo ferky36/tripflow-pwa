@@ -6,7 +6,12 @@ import { MapPin, Navigation, Route } from 'lucide-react';
 import { db } from '../db/database';
 import { useApp } from '../context/AppContext';
 import type { Activity, TabId, Trip } from '../types/models';
-import { buildGoogleMapsDirectionsUrl, getCityCenterCoords } from '../utils/geoUtils';
+import {
+  buildGoogleMapsDirectionsUrl,
+  getCityCenterCoords,
+  parseGoogleMapsInput,
+  resolveGoogleMapsShortUrl,
+} from '../utils/geoUtils';
 import {
   fetchHybridDayRoute,
   getDayColor,
@@ -40,11 +45,57 @@ export const MapPage: React.FC<MapPageProps> = ({ trip, onNavigateTab }) => {
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
   const mapInstanceRef = useRef<L.Map | null>(null);
   const layerGroupRef = useRef<L.LayerGroup | null>(null);
+  const attemptedResolveRef = useRef<Set<number>>(new Set());
 
   const activitiesQuery = useLiveQuery(async () => {
     if (!trip.id) return [];
     return db.activities.where('tripId').equals(trip.id).sortBy('sortOrder');
   }, [trip.id]);
+
+  // Auto-resolve any saved activities that have a Google Maps link but are missing pin coordinates
+  useEffect(() => {
+    const list = activitiesQuery ?? [];
+    const pending = list.filter((act) => {
+      if (act.id === undefined || !act.mapsUrl) return false;
+      if (attemptedResolveRef.current.has(act.id)) return false;
+      const hasCoords = typeof act.lat === 'number' && typeof act.lng === 'number';
+      const isUsPlaceholder =
+        hasCoords &&
+        Math.abs((act.lat as number) - 37.0625) < 0.001 &&
+        Math.abs((act.lng as number) - -95.677068) < 0.001;
+      return !hasCoords || isUsPlaceholder;
+    });
+    if (pending.length === 0) return;
+
+    let cancelled = false;
+    const backfill = async () => {
+      for (const act of pending) {
+        if (cancelled || act.id === undefined || !act.mapsUrl) break;
+        attemptedResolveRef.current.add(act.id);
+        const parsed = parseGoogleMapsInput(act.mapsUrl);
+        if (parsed?.coords) {
+          await db.activities.update(act.id, {
+            lat: parsed.coords.lat,
+            lng: parsed.coords.lng,
+          });
+          continue;
+        }
+        if (parsed?.needsServerResolve && parsed.mapsUrl) {
+          const resolved = await resolveGoogleMapsShortUrl(parsed.mapsUrl, trip.destination);
+          if (!cancelled && resolved) {
+            await db.activities.update(act.id, {
+              lat: resolved.lat,
+              lng: resolved.lng,
+            });
+          }
+        }
+      }
+    };
+    void backfill();
+    return () => {
+      cancelled = true;
+    };
+  }, [activitiesQuery, trip.destination]);
 
   const filteredActivities = useMemo(() => {
     const list = activitiesQuery ?? [];
@@ -139,8 +190,12 @@ export const MapPage: React.FC<MapPageProps> = ({ trip, onNavigateTab }) => {
 
     layer.clearLayers();
     if (pinnedActivities.length === 0) {
-      map.setView(getCityCenterCoords(trip.destination), 11);
-      return;
+      const frame = requestAnimationFrame(() => {
+        if (mapInstanceRef.current !== map) return;
+        map.invalidateSize();
+        map.setView(getCityCenterCoords(trip.destination), 11);
+      });
+      return () => cancelAnimationFrame(frame);
     }
 
     const allLatLngs: L.LatLngExpression[] = [];
@@ -193,10 +248,17 @@ export const MapPage: React.FC<MapPageProps> = ({ trip, onNavigateTab }) => {
       }
     });
 
-    if (allLatLngs.length > 0) {
-      const bounds = L.latLngBounds(allLatLngs);
-      map.fitBounds(bounds, { padding: [36, 36], maxZoom: 14 });
-    }
+    const frame = requestAnimationFrame(() => {
+      if (mapInstanceRef.current !== map) return;
+      map.invalidateSize();
+      if (allLatLngs.length === 1) {
+        map.setView(allLatLngs[0], 15);
+      } else if (allLatLngs.length > 1) {
+        const bounds = L.latLngBounds(allLatLngs);
+        map.fitBounds(bounds, { padding: [36, 36], maxZoom: 15 });
+      }
+    });
+    return () => cancelAnimationFrame(frame);
   }, [pinnedActivities, filteredActivities, dayGeometries, trip.destination]);
 
   const handleSelectStop = (act: Activity) => {
@@ -252,7 +314,7 @@ export const MapPage: React.FC<MapPageProps> = ({ trip, onNavigateTab }) => {
       return;
     }
     const q =
-      act.lat && act.lng
+      typeof act.lat === 'number' && typeof act.lng === 'number'
         ? `${act.lat},${act.lng}`
         : encodeURIComponent(`${act.title}, ${act.location}`);
     window.open(`https://www.google.com/maps/search/?api=1&query=${q}`, '_blank', 'noopener');

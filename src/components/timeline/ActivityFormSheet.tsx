@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { ClipboardPaste, ExternalLink, Loader2, MapPin, Trash2, X } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { ClipboardPaste, ExternalLink, Loader2, MapPin, RefreshCw, Trash2, X } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import type { Activity, ActivityCategory } from '../../types/models';
 import { parseGoogleMapsInput, resolveGoogleMapsShortUrl } from '../../utils/geoUtils';
@@ -53,35 +53,94 @@ export const ActivityFormSheet: React.FC<ActivityFormSheetProps> = ({
   );
   const [notes, setNotes] = useState(editingActivity?.notes ?? '');
   const [resolvingLink, setResolvingLink] = useState(false);
+  const [resolveFailed, setResolveFailed] = useState(false);
   const [saving, setSaving] = useState(false);
+  const resolveSeqRef = useRef(0);
 
-  const applyMapsLink = async (raw: string) => {
+  const applyMapsLink = async (raw: string, silent = false): Promise<{ lat: number; lng: number } | null> => {
     setMapsUrlInput(raw);
+    setResolveFailed(false);
     const parsed = parseGoogleMapsInput(raw);
     if (!parsed) {
-      if (!raw.trim()) setCoords(null);
-      return;
+      resolveSeqRef.current += 1;
+      setResolvingLink(false);
+      setCoords(null);
+      return null;
     }
     if (parsed.mapsUrl) setMapsUrlInput(parsed.mapsUrl);
-    if (parsed.coords) setCoords(parsed.coords);
     if (parsed.placeName && !location.trim()) setLocation(parsed.placeName);
     if (parsed.placeName && !title.trim()) setTitle(parsed.placeName);
 
-    if (parsed.isShortLink && parsed.mapsUrl && !parsed.coords) {
+    if (parsed.coords) {
+      resolveSeqRef.current += 1;
+      setResolvingLink(false);
+      setCoords(parsed.coords);
+      return parsed.coords;
+    }
+
+    if (parsed.needsServerResolve && parsed.mapsUrl) {
+      const seq = ++resolveSeqRef.current;
+      setCoords(null);
       setResolvingLink(true);
       try {
-        const resolved = await resolveGoogleMapsShortUrl(parsed.mapsUrl);
+        const resolved = await resolveGoogleMapsShortUrl(parsed.mapsUrl, destination);
+        if (seq !== resolveSeqRef.current) return null;
         if (resolved) {
-          setCoords({ lat: resolved.lat, lng: resolved.lng });
+          const nextCoords = { lat: resolved.lat, lng: resolved.lng };
+          setCoords(nextCoords);
           if (resolved.placeName && !location.trim()) setLocation(resolved.placeName);
           if (resolved.placeName && !title.trim()) setTitle(resolved.placeName);
-          showToast(t('pinActive'), 'success');
+          if (!silent) showToast(t('pinActive'), 'success');
+          return nextCoords;
         }
+        setResolveFailed(true);
+        return null;
       } finally {
-        setResolvingLink(false);
+        if (seq === resolveSeqRef.current) {
+          setResolvingLink(false);
+        }
       }
     }
+
+    return null;
   };
+
+  // Auto-resolve an existing activity that already has a Google Maps link but no pin yet
+  useEffect(() => {
+    if (!open || !editingActivity?.mapsUrl) return;
+    if (typeof editingActivity.lat === 'number' && typeof editingActivity.lng === 'number') return;
+    const parsed = parseGoogleMapsInput(editingActivity.mapsUrl);
+    if (!parsed?.mapsUrl) return;
+
+    const seq = ++resolveSeqRef.current;
+    let cancelled = false;
+    void (async () => {
+      if (parsed.coords) {
+        if (!cancelled && seq === resolveSeqRef.current) setCoords(parsed.coords);
+        return;
+      }
+      if (!parsed.needsServerResolve || !parsed.mapsUrl) return;
+      setResolvingLink(true);
+      try {
+        const resolved = await resolveGoogleMapsShortUrl(parsed.mapsUrl, destination);
+        if (cancelled || seq !== resolveSeqRef.current) return;
+        if (resolved) {
+          setCoords({ lat: resolved.lat, lng: resolved.lng });
+        } else {
+          setResolveFailed(true);
+        }
+      } finally {
+        if (!cancelled && seq === resolveSeqRef.current) {
+          setResolvingLink(false);
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const handlePasteFromClipboard = async () => {
     try {
@@ -118,16 +177,27 @@ export const ActivityFormSheet: React.FC<ActivityFormSheetProps> = ({
 
     setSaving(true);
     try {
+      let finalCoords = coords;
+      const cleanMapsUrl = mapsUrlInput.trim();
+      if (!finalCoords && cleanMapsUrl) {
+        const parsed = parseGoogleMapsInput(cleanMapsUrl);
+        if (parsed?.coords) {
+          finalCoords = parsed.coords;
+        } else if (parsed?.needsServerResolve && parsed.mapsUrl) {
+          finalCoords = await applyMapsLink(parsed.mapsUrl, true);
+        }
+      }
+
       await onSave({
         title: cleanTitle,
         time: time || '09:00',
         category,
         location: location.trim() || destination,
-        mapsUrl: mapsUrlInput.trim() || undefined,
+        mapsUrl: cleanMapsUrl || undefined,
         estimatedCost: Math.max(0, Number(cost) || 0),
         notes: notes.trim(),
-        lat: coords?.lat,
-        lng: coords?.lng,
+        lat: finalCoords?.lat,
+        lng: finalCoords?.lng,
       });
       onClose();
     } finally {
@@ -240,8 +310,11 @@ export const ActivityFormSheet: React.FC<ActivityFormSheetProps> = ({
                 <button
                   type="button"
                   onClick={() => {
+                    resolveSeqRef.current += 1;
                     setMapsUrlInput('');
                     setCoords(null);
+                    setResolvingLink(false);
+                    setResolveFailed(false);
                   }}
                   aria-label="Hapus link"
                   className="w-6 h-6 rounded-full flex items-center justify-center absolute right-2.5 top-1/2 -translate-y-1/2 cursor-pointer hover:opacity-80"
@@ -260,21 +333,40 @@ export const ActivityFormSheet: React.FC<ActivityFormSheetProps> = ({
               {t('pasteLink')}
             </AppButton>
           </div>
-          <p className="text-[11px] flex items-center gap-1.5" style={{ color: 'var(--text-muted)' }}>
-            {resolvingLink ? (
-              <>
-                <Loader2 className="w-3 h-3 animate-spin shrink-0" style={{ color: 'var(--brand-primary)' }} />
-                <span>{lang === 'id' ? 'Mengambil koordinat pin dari Google Maps...' : 'Resolving map pin from Google Maps...'}</span>
-              </>
-            ) : coords ? (
-              <>
-                <MapPin className="w-3 h-3 shrink-0" style={{ color: 'var(--status-success)' }} />
-                <span style={{ color: 'var(--status-success)' }}>{t('pinActive')}</span>
-              </>
-            ) : (
-              <span>{t('mapsLinkHint')}</span>
+          <div className="text-[11px] flex items-center justify-between gap-2" style={{ color: 'var(--text-muted)' }}>
+            <span className="flex items-center gap-1.5 min-w-0">
+              {resolvingLink ? (
+                <>
+                  <Loader2 className="w-3 h-3 animate-spin shrink-0" style={{ color: 'var(--brand-primary)' }} />
+                  <span>{lang === 'id' ? 'Mengambil koordinat pin dari Google Maps...' : 'Resolving map pin from Google Maps...'}</span>
+                </>
+              ) : coords ? (
+                <>
+                  <MapPin className="w-3 h-3 shrink-0" style={{ color: 'var(--status-success)' }} />
+                  <span style={{ color: 'var(--status-success)' }}>{t('pinActive')}</span>
+                </>
+              ) : resolveFailed ? (
+                <span style={{ color: 'var(--status-warning)' }}>
+                  {lang === 'id'
+                    ? 'Pin belum terbaca. Pastikan koneksi aktif lalu coba lagi.'
+                    : 'Could not read map pin. Check your connection and retry.'}
+                </span>
+              ) : (
+                <span>{t('mapsLinkHint')}</span>
+              )}
+            </span>
+            {resolveFailed && mapsUrlInput && !resolvingLink && (
+              <button
+                type="button"
+                onClick={() => void applyMapsLink(mapsUrlInput)}
+                className="inline-flex items-center gap-1 font-semibold shrink-0 cursor-pointer hover:opacity-80"
+                style={{ color: 'var(--brand-primary)' }}
+              >
+                <RefreshCw className="w-3 h-3" />
+                <span>{lang === 'id' ? 'Coba lagi' : 'Retry'}</span>
+              </button>
             )}
-          </p>
+          </div>
         </div>
 
         <FormField label={t('estimatedCost')}>

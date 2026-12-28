@@ -77,8 +77,13 @@ function isValidLatLng(lat: number, lng: number): boolean {
     lat >= -90 &&
     lat <= 90 &&
     lng >= -180 &&
-    lng <= 180
+    lng <= 180 &&
+    !(lat === 0 && lng === 0)
   );
+}
+
+function isDefaultUsPlaceholder(lat: number, lng: number): boolean {
+  return Math.abs(lat - 37.0625) < 0.001 && Math.abs(lng - -95.677068) < 0.001;
 }
 
 export interface ResolvedMapsLink {
@@ -90,15 +95,18 @@ export interface ResolvedMapsLink {
 
 /**
  * Calls the same-origin /api/resolve-maps endpoint (Vite dev middleware locally,
- * Cloudflare Pages Function in production) to unwrap maps.app.goo.gl short links.
+ * Cloudflare Pages Function in production) to unwrap Google Maps short links
+ * and place links without inline coordinates. Falls back to OSM geocoding if
+ * the server resolves a placeName without coordinates.
  */
 export async function resolveGoogleMapsShortUrl(
-  shortUrl: string
+  shortUrl: string,
+  nearCity?: string
 ): Promise<ResolvedMapsLink | null> {
   if (typeof navigator !== 'undefined' && !navigator.onLine) return null;
 
   const controller = new AbortController();
-  const timeout = window.setTimeout(() => controller.abort(), 6000);
+  const timeout = window.setTimeout(() => controller.abort(), 10000);
 
   try {
     const res = await fetch(
@@ -112,7 +120,12 @@ export async function resolveGoogleMapsShortUrl(
       placeName?: string;
       resolvedUrl?: string;
     };
-    if (typeof data.lat === 'number' && typeof data.lng === 'number' && isValidLatLng(data.lat, data.lng)) {
+    if (
+      typeof data.lat === 'number' &&
+      typeof data.lng === 'number' &&
+      isValidLatLng(data.lat, data.lng) &&
+      !isDefaultUsPlaceholder(data.lat, data.lng)
+    ) {
       return {
         lat: data.lat,
         lng: data.lng,
@@ -120,6 +133,24 @@ export async function resolveGoogleMapsShortUrl(
         resolvedUrl: data.resolvedUrl,
       };
     }
+
+    // Fallback: if Google returned a place name (from redirected URL) without coords, geocode it
+    if (data.placeName) {
+      try {
+        const candidates = await searchPlacesOnline(data.placeName, nearCity);
+        if (candidates[0]) {
+          return {
+            lat: candidates[0].lat,
+            lng: candidates[0].lng,
+            placeName: data.placeName,
+            resolvedUrl: data.resolvedUrl,
+          };
+        }
+      } catch {
+        // ignore fallback error
+      }
+    }
+
     return null;
   } catch {
     return null;
@@ -133,6 +164,7 @@ export interface ParsedMapsInput {
   coords?: { lat: number; lng: number };
   placeName?: string;
   isShortLink?: boolean;
+  needsServerResolve?: boolean;
 }
 
 /**
@@ -154,6 +186,7 @@ export function parseGoogleMapsInput(input: string): ParsedMapsInput | null {
   const isShortLink = Boolean(
     mapsUrl && /https?:\/\/(?:maps\.app\.goo\.gl|goo\.gl\/maps)/i.test(mapsUrl)
   );
+  const needsServerResolve = Boolean(mapsUrl && !coords);
 
   let placeName: string | undefined;
   if (mapsUrl) {
@@ -174,7 +207,7 @@ export function parseGoogleMapsInput(input: string): ParsedMapsInput | null {
     }
   }
 
-  return { mapsUrl, coords, placeName, isShortLink };
+  return { mapsUrl, coords, placeName, isShortLink, needsServerResolve };
 }
 
 /**

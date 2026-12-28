@@ -11,6 +11,41 @@ const ALLOWED_MAPS_HOSTS = new Set([
   'www.google.com',
 ]);
 
+const BROWSER_UA =
+  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
+
+const CONSENT_COOKIE =
+  'CONSENT=PENDING+987; SOCS=CAESHAgBEhJnd3NfMjAyMzA4MTAtMF9SQzIaAmVuIAEaBgiAo_CmBg';
+
+function isAllowedMapsUrl(raw: string): URL | null {
+  try {
+    const u = new URL(raw);
+    if (u.protocol !== 'https:') return null;
+    if (!ALLOWED_MAPS_HOSTS.has(u.hostname.toLowerCase())) return null;
+    if (u.hostname === 'goo.gl' && !u.pathname.startsWith('/maps')) return null;
+    return u;
+  } catch {
+    return null;
+  }
+}
+
+function toCleanCoords(lat: number, lng: number): { lat: number; lng: number } | null {
+  if (
+    Number.isNaN(lat) ||
+    Number.isNaN(lng) ||
+    lat < -90 ||
+    lat > 90 ||
+    lng < -180 ||
+    lng > 180 ||
+    (lat === 0 && lng === 0)
+  ) {
+    return null;
+  }
+  // Ignore Google Maps' default US fallback staticmap center
+  if (Math.abs(lat - 37.0625) < 0.001 && Math.abs(lng - -95.677068) < 0.001) return null;
+  return { lat: Number(lat.toFixed(5)), lng: Number(lng.toFixed(5)) };
+}
+
 function extractCoordsFromMapsText(text: string): { lat: number; lng: number } | null {
   const patterns = [
     /@(-?\d+\.\d+),(-?\d+\.\d+)/,
@@ -21,14 +56,61 @@ function extractCoordsFromMapsText(text: string): { lat: number; lng: number } |
   for (const re of patterns) {
     const m = text.match(re);
     if (m) {
-      const lat = Number(m[1]);
-      const lng = Number(m[2]);
-      if (!Number.isNaN(lat) && !Number.isNaN(lng) && lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180) {
-        return { lat: Number(lat.toFixed(5)), lng: Number(lng.toFixed(5)) };
-      }
+      const coords = toCleanCoords(Number(m[1]), Number(m[2]));
+      if (coords) return coords;
     }
   }
   return null;
+}
+
+function extractPreviewPlaceUrl(html: string): string | null {
+  const m = html.match(/href="(\/maps\/preview\/place\?[^"]+)"/i);
+  if (!m?.[1]) return null;
+  return `https://www.google.com${m[1].replace(/&amp;/g, '&')}`;
+}
+
+function parsePreviewPlacePayload(raw: string): {
+  coords: { lat: number; lng: number } | null;
+  placeName?: string;
+} {
+  const cleaned = raw.replace(/^\)\]\}'\s*/, '');
+  try {
+    const data = JSON.parse(cleaned) as unknown[];
+    const placeNode = Array.isArray(data?.[6]) ? (data[6] as unknown[]) : null;
+    const placeName = typeof placeNode?.[11] === 'string' ? placeNode[11].trim() : undefined;
+
+    const primaryNode = Array.isArray(placeNode?.[9]) ? (placeNode[9] as unknown[]) : null;
+    if (primaryNode && typeof primaryNode[2] === 'number' && typeof primaryNode[3] === 'number') {
+      const coords = toCleanCoords(primaryNode[2], primaryNode[3]);
+      if (coords) return { coords, placeName };
+    }
+
+    const viewportNode = Array.isArray(data?.[4]) ? (data[4] as unknown[]) : null;
+    const cam = Array.isArray(viewportNode?.[0]) ? (viewportNode[0] as unknown[]) : null;
+    if (cam && typeof cam[2] === 'number' && typeof cam[1] === 'number') {
+      const coords = toCleanCoords(cam[2], cam[1]);
+      if (coords) return { coords, placeName };
+    }
+
+    return { coords: null, placeName };
+  } catch {
+    const m = cleaned.match(/\[null,null,(-?\d+\.\d+),(-?\d+\.\d+)\]/);
+    if (m) return { coords: toCleanCoords(Number(m[1]), Number(m[2])) };
+    return { coords: null };
+  }
+}
+
+async function fetchGooglePage(url: string): Promise<Response> {
+  return fetch(url, {
+    method: 'GET',
+    redirect: 'follow',
+    headers: {
+      'User-Agent': BROWSER_UA,
+      Accept: 'text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.8',
+      'Accept-Language': 'en-US,en;q=0.9,id;q=0.8',
+      Cookie: CONSENT_COOKIE,
+    },
+  });
 }
 
 function mapsResolverDevPlugin(): Plugin {
@@ -39,34 +121,31 @@ function mapsResolverDevPlugin(): Plugin {
         try {
           const parsedReq = new URL(req.url ?? '', 'http://localhost');
           const rawTarget = parsedReq.searchParams.get('url')?.trim() ?? '';
-          const target = new URL(rawTarget);
-          if (
-            target.protocol !== 'https:' ||
-            !ALLOWED_MAPS_HOSTS.has(target.hostname.toLowerCase()) ||
-            (target.hostname === 'goo.gl' && !target.pathname.startsWith('/maps'))
-          ) {
+          const target = isAllowedMapsUrl(rawTarget);
+          if (!target) {
             res.statusCode = 400;
             res.setHeader('Content-Type', 'application/json');
             res.end(JSON.stringify({ error: 'Invalid Google Maps URL' }));
             return;
           }
 
-          const upstream = await fetch(target.toString(), {
-            method: 'GET',
-            redirect: 'follow',
-            headers: {
-              'User-Agent': 'Mozilla/5.0 (compatible; TripFlowBot/1.0)',
-              Accept: 'text/html,application/xhtml+xml',
-            },
-          });
+          let upstream = await fetchGooglePage(target.toString());
+          let finalUrl = upstream.url || target.toString();
 
-          const finalUrl = upstream.url || target.toString();
-          let coords = extractCoordsFromMapsText(finalUrl);
-          if (!coords) {
-            const html = (await upstream.text()).slice(0, 60000);
-            coords = extractCoordsFromMapsText(html);
+          if (finalUrl.includes('consent.google.com')) {
+            try {
+              const consentUrl = new URL(finalUrl);
+              const cont = consentUrl.searchParams.get('continue');
+              if (cont && isAllowedMapsUrl(cont)) {
+                upstream = await fetchGooglePage(cont);
+                finalUrl = upstream.url || cont;
+              }
+            } catch {
+              // continue with existing response
+            }
           }
 
+          let coords = extractCoordsFromMapsText(finalUrl);
           const placeMatch = finalUrl.match(/\/maps\/place\/([^/@?]+)/i);
           let placeName: string | undefined;
           if (placeMatch?.[1]) {
@@ -74,6 +153,26 @@ function mapsResolverDevPlugin(): Plugin {
               placeName = decodeURIComponent(placeMatch[1].replace(/\+/g, ' ')).trim();
             } catch {
               placeName = placeMatch[1].replace(/\+/g, ' ').trim();
+            }
+          }
+
+          if (!coords) {
+            const html = (await upstream.text()).slice(0, 120000);
+            const previewUrl = extractPreviewPlaceUrl(html);
+            if (previewUrl) {
+              try {
+                const previewRes = await fetchGooglePage(previewUrl);
+                if (previewRes.ok) {
+                  const parsedPreview = parsePreviewPlacePayload(await previewRes.text());
+                  if (parsedPreview.coords) coords = parsedPreview.coords;
+                  if (!placeName && parsedPreview.placeName) placeName = parsedPreview.placeName;
+                }
+              } catch {
+                // fall through to HTML scan
+              }
+            }
+            if (!coords) {
+              coords = extractCoordsFromMapsText(html);
             }
           }
 
@@ -91,6 +190,101 @@ function mapsResolverDevPlugin(): Plugin {
           res.statusCode = 502;
           res.setHeader('Content-Type', 'application/json');
           res.end(JSON.stringify({ error: 'Failed to resolve Google Maps link' }));
+        }
+      });
+
+      const localShortStore = new Map<string, string>();
+      const allowedShortenerHosts = new Set(['is.gd', 'v.gd', 'tinyurl.com', 'www.tinyurl.com']);
+
+      server.middlewares.use('/api/shorten', async (req, res) => {
+        res.setHeader('Content-Type', 'application/json');
+        try {
+          if (req.method === 'POST') {
+            const chunks: Buffer[] = [];
+            for await (const chunk of req) {
+              chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+            }
+            const body = JSON.parse(Buffer.concat(chunks).toString('utf8')) as { url?: string };
+            const rawUrl = body.url?.trim() ?? '';
+            const target = new URL(rawUrl);
+            if (
+              (target.protocol !== 'https:' && target.protocol !== 'http:') ||
+              (!target.hash.startsWith('#t=') && !target.hash.startsWith('#trip='))
+            ) {
+              res.statusCode = 400;
+              res.end(JSON.stringify({ error: 'Invalid TripFlow share URL' }));
+              return;
+            }
+
+            // Try is.gd then tinyurl; fall back to local in-memory #s= store in dev
+            let shortUrl: string | null = null;
+            try {
+              const r = await fetch(
+                `https://is.gd/create.php?format=simple&url=${encodeURIComponent(target.toString())}`
+              );
+              if (r.ok) {
+                const txt = (await r.text()).trim();
+                if (txt.startsWith('https://is.gd/')) shortUrl = txt;
+              }
+            } catch {
+              // fallback
+            }
+            if (!shortUrl) {
+              try {
+                const r = await fetch(
+                  `https://tinyurl.com/api-create.php?url=${encodeURIComponent(target.toString())}`
+                );
+                if (r.ok) {
+                  const txt = (await r.text()).trim();
+                  if (txt.startsWith('https://tinyurl.com/')) shortUrl = txt;
+                }
+              } catch {
+                // fallback
+              }
+            }
+            if (!shortUrl) {
+              const id = Math.random().toString(36).slice(2, 9);
+              localShortStore.set(id, target.hash);
+              shortUrl = `${target.origin}${target.pathname}#s=${id}`;
+            }
+            res.statusCode = 200;
+            res.end(JSON.stringify({ shortUrl }));
+            return;
+          }
+
+          const parsedReq = new URL(req.url ?? '', 'http://localhost');
+          const id = parsedReq.searchParams.get('id')?.trim();
+          if (id) {
+            const hash = localShortStore.get(id);
+            if (!hash) {
+              res.statusCode = 404;
+              res.end(JSON.stringify({ error: 'Short link not found' }));
+              return;
+            }
+            res.statusCode = 200;
+            res.end(JSON.stringify({ hash }));
+            return;
+          }
+
+          const rawResolve = parsedReq.searchParams.get('resolve')?.trim() ?? '';
+          const target = new URL(rawResolve);
+          if (!allowedShortenerHosts.has(target.hostname.toLowerCase())) {
+            res.statusCode = 400;
+            res.end(JSON.stringify({ error: 'Unsupported short link host' }));
+            return;
+          }
+          const upstream = await fetch(target.toString(), { method: 'GET', redirect: 'manual' });
+          const loc = upstream.headers.get('location');
+          if (loc && (loc.includes('#t=') || loc.includes('#trip=') || loc.includes('#s='))) {
+            res.statusCode = 200;
+            res.end(JSON.stringify({ resolvedUrl: loc }));
+            return;
+          }
+          res.statusCode = 404;
+          res.end(JSON.stringify({ error: 'Not a valid TripFlow short link' }));
+        } catch {
+          res.statusCode = 502;
+          res.end(JSON.stringify({ error: 'Shortener error' }));
         }
       });
     },
@@ -126,6 +320,7 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'],
+        navigateFallbackDenylist: [/^\/api\//],
         runtimeCaching: [
           {
             urlPattern: /^https:\/\/([a-c]\.)?tile\.openstreetmap\.org\/.*/i,
