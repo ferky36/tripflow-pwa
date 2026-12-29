@@ -281,14 +281,25 @@ export const ActivityFormSheet: React.FC<ActivityFormSheetProps> = ({
           />
         </FormField>
 
-        {/* Structured 2-Step Google Maps Pin Field */}
+        {/* Structured 1-Tap Place Search + Manual Google Maps Link Fallback */}
         <MapsPinField
           searchQuery={location.trim() || title.trim() || destination}
+          destination={destination}
           hasCustomQuery={Boolean(location.trim() || title.trim())}
           mapsUrlInput={mapsUrlInput}
           hasCoords={Boolean(coords)}
           resolvingLink={resolvingLink}
           resolveFailed={resolveFailed}
+          onSelectPlace={(place) => {
+            resolveSeqRef.current += 1;
+            setCoords({ lat: place.lat, lng: place.lng });
+            setMapsUrlInput(place.mapsUrl);
+            setResolvingLink(false);
+            setResolveFailed(false);
+            if (!location.trim()) setLocation(place.name);
+            if (!title.trim()) setTitle(place.name);
+            showToast(t('pinActive'), 'success');
+          }}
           onChangeUrl={(raw) => void applyMapsLink(raw)}
           onClearAll={() => {
             resolveSeqRef.current += 1;
