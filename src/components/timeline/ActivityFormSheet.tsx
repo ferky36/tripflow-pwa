@@ -70,6 +70,7 @@ export const ActivityFormSheet: React.FC<ActivityFormSheetProps> = ({
     return q ? getCachedPlacePhoto(q, destination) ?? null : null;
   });
   const [fetchingPhoto, setFetchingPhoto] = useState(false);
+  const [loadedHeroUrl, setLoadedHeroUrl] = useState<string | null>(null);
   const [heroImgFailed, setHeroImgFailed] = useState(false);
   const [resolvingLink, setResolvingLink] = useState(false);
   const [resolveFailed, setResolveFailed] = useState(false);
@@ -108,6 +109,10 @@ export const ActivityFormSheet: React.FC<ActivityFormSheetProps> = ({
   };
 
   const effectiveHeroPhoto = !heroImgFailed ? photoUrl || autoPhotoUrl || null : null;
+  const isHeroLoaded = Boolean(
+    effectiveHeroPhoto &&
+      (effectiveHeroPhoto.startsWith('data:') || loadedHeroUrl === effectiveHeroPhoto)
+  );
 
   const handleUploadPhoto = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -322,17 +327,28 @@ export const ActivityFormSheet: React.FC<ActivityFormSheetProps> = ({
             className="hidden"
             onChange={(e) => void handleUploadPhoto(e)}
           />
+          {(fetchingPhoto || (effectiveHeroPhoto && !isHeroLoaded)) && (
+            <div
+              aria-hidden="true"
+              className="absolute inset-0 skeleton-shimmer opacity-25 pointer-events-none"
+            />
+          )}
           {effectiveHeroPhoto && (
             <>
               <img
                 src={effectiveHeroPhoto}
                 alt={title || location || destination}
+                onLoad={() => setLoadedHeroUrl(effectiveHeroPhoto)}
                 onError={() => setHeroImgFailed(true)}
-                className="absolute inset-0 w-full h-full object-cover pointer-events-none select-none"
+                className={`absolute inset-0 w-full h-full object-cover pointer-events-none select-none transition-opacity duration-300 ${
+                  isHeroLoaded ? 'opacity-100' : 'opacity-0'
+                }`}
               />
               <div
                 aria-hidden="true"
-                className="absolute inset-0 pointer-events-none"
+                className={`absolute inset-0 pointer-events-none transition-opacity duration-300 ${
+                  isHeroLoaded ? 'opacity-100' : 'opacity-0'
+                }`}
                 style={{
                   background:
                     'linear-gradient(180deg, rgba(6, 28, 30, 0.22) 0%, rgba(6, 28, 30, 0.82) 100%)',

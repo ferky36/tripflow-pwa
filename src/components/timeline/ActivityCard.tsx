@@ -57,34 +57,44 @@ export const ActivityCard: React.FC<ActivityCardProps> = ({
   const validStoredPhoto = isValidDisplayPhotoUrl(activity.photoUrl) ? activity.photoUrl : null;
   const cachedPhoto = getCachedPlacePhoto(lookupText, tripDestination);
   const [fetchedPhoto, setFetchedPhoto] = useState<string | null>(null);
-  const [imgFailed, setImgFailed] = useState(false);
+  const [fetchingPhoto, setFetchingPhoto] = useState(false);
+  const [loadedUrl, setLoadedUrl] = useState<string | null>(null);
+  const [failedUrl, setFailedUrl] = useState<string | null>(null);
 
   useEffect(() => {
     if (validStoredPhoto || activity.id === undefined || cachedPhoto !== undefined) return;
     let cancelled = false;
-    void resolveAndPersistActivityPhoto(
-      activity.id,
-      lookupText,
-      tripDestination,
-      activity.mapsUrl
-    ).then((url) => {
-      if (!cancelled) setFetchedPhoto(url);
-    });
+    const timer = window.setTimeout(() => {
+      setFetchingPhoto(true);
+      void resolveAndPersistActivityPhoto(
+        activity.id!,
+        lookupText,
+        tripDestination,
+        activity.mapsUrl
+      )
+        .then((url) => {
+          if (!cancelled) setFetchedPhoto(url);
+        })
+        .finally(() => {
+          if (!cancelled) setFetchingPhoto(false);
+        });
+    }, 0);
     return () => {
       cancelled = true;
+      window.clearTimeout(timer);
     };
   }, [activity.id, validStoredPhoto, activity.mapsUrl, lookupText, cachedPhoto, tripDestination]);
 
   const resolvedAutoPhoto = cachedPhoto !== undefined ? cachedPhoto : fetchedPhoto;
-  const thumbUrl = !imgFailed ? validStoredPhoto || resolvedAutoPhoto : null;
+  const candidateThumb = validStoredPhoto || resolvedAutoPhoto || null;
+  const thumbUrl = candidateThumb && candidateThumb !== failedUrl ? candidateThumb : null;
+  const isThumbLoaded = Boolean(thumbUrl && (thumbUrl.startsWith('data:') || loadedUrl === thumbUrl));
+  const showThumbSlot = Boolean(thumbUrl) || fetchingPhoto;
 
   return (
     <m.div
       layout="position"
-      initial={{ opacity: 0, y: 8 }}
-      animate={{ opacity: 1, y: 0 }}
-      exit={{ opacity: 0, scale: 0.98 }}
-      transition={{ duration: 0.18, ease: MOTION_EASE.standard }}
+      transition={{ duration: 0.16, ease: MOTION_EASE.standard }}
       onClick={() => onEdit(activity)}
       className={`rounded-[var(--radius-lg)] p-3.5 border cursor-pointer transition-all active:scale-[0.99] ${isCompleted ? 'opacity-75' : ''}`}
       style={{
@@ -208,15 +218,30 @@ export const ActivityCard: React.FC<ActivityCardProps> = ({
             <span className="truncate">{activity.location}</span>
           </p>
         </div>
-        {thumbUrl && (
-          <img
-            src={thumbUrl}
-            alt={activity.title}
-            loading="lazy"
-            onError={() => setImgFailed(true)}
-            className="w-14 h-14 rounded-[var(--radius-md)] object-cover shrink-0 border"
-            style={{ borderColor: 'var(--border-subtle)' }}
-          />
+        {showThumbSlot && (
+          <div
+            className="relative w-14 h-14 rounded-[var(--radius-md)] overflow-hidden shrink-0 border"
+            style={{ borderColor: 'var(--border-subtle)', background: 'var(--bg-subtle)' }}
+          >
+            {!isThumbLoaded && (
+              <div
+                aria-hidden="true"
+                className="absolute inset-0 skeleton-shimmer"
+              />
+            )}
+            {thumbUrl && (
+              <img
+                src={thumbUrl}
+                alt={activity.title}
+                loading="lazy"
+                onLoad={() => setLoadedUrl(thumbUrl)}
+                onError={() => setFailedUrl(thumbUrl)}
+                className={`w-full h-full object-cover transition-opacity duration-250 ${
+                  isThumbLoaded ? 'opacity-100' : 'opacity-0'
+                }`}
+              />
+            )}
+          </div>
         )}
       </div>
 

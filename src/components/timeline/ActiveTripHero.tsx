@@ -51,6 +51,7 @@ export const ActiveTripHero: React.FC<ActiveTripHeroProps> = ({
     activityId: number;
   } | null>(null);
   const [resolvedPhotos, setResolvedPhotos] = useState<Record<string, string | null>>({});
+  const [loadedPhotoUrl, setLoadedPhotoUrl] = useState<string | null>(null);
   const [failedPhotoUrl, setFailedPhotoUrl] = useState<string | null>(null);
 
   const scopeKey = useMemo(
@@ -108,6 +109,9 @@ export const ActiveTripHero: React.FC<ActiveTripHeroProps> = ({
     (cachedPhoto !== undefined ? cachedPhoto : resolvedPhotos[photoLookupKey]) ||
     null;
   const heroPhotoUrl = candidatePhoto && candidatePhoto !== failedPhotoUrl ? candidatePhoto : null;
+  const isHeroImgLoaded = Boolean(
+    heroPhotoUrl && (heroPhotoUrl.startsWith('data:') || loadedPhotoUrl === heroPhotoUrl)
+  );
 
   const allCompleted = activities.every((a) => Boolean(a.completed));
   const isActivePast =
@@ -132,16 +136,27 @@ export const ActiveTripHero: React.FC<ActiveTripHeroProps> = ({
     >
       {heroPhotoUrl && (
         <>
+          {!isHeroImgLoaded && (
+            <div
+              aria-hidden="true"
+              className="absolute inset-0 skeleton-shimmer opacity-25 pointer-events-none"
+            />
+          )}
           <img
             src={heroPhotoUrl}
             alt=""
             aria-hidden="true"
+            onLoad={() => setLoadedPhotoUrl(heroPhotoUrl)}
             onError={() => setFailedPhotoUrl(heroPhotoUrl)}
-            className="absolute inset-0 w-full h-full object-cover pointer-events-none select-none"
+            className={`absolute inset-0 w-full h-full object-cover pointer-events-none select-none transition-opacity duration-300 ${
+              isHeroImgLoaded ? 'opacity-100' : 'opacity-0'
+            }`}
           />
           <div
             aria-hidden="true"
-            className="absolute inset-0 pointer-events-none"
+            className={`absolute inset-0 pointer-events-none transition-opacity duration-300 ${
+              isHeroImgLoaded ? 'opacity-100' : 'opacity-0'
+            }`}
             style={{
               background:
                 'linear-gradient(180deg, rgba(6, 28, 30, 0.42) 0%, rgba(6, 28, 30, 0.86) 100%)',

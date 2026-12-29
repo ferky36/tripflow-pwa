@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { AnimatePresence, m } from 'motion/react';
-import { getStaggerTransition } from '../motion/presets';
+import { m } from 'motion/react';
+import { MOTION_EASE } from '../motion/presets';
 import { Calendar, CalendarPlus, Car, CheckCircle2, ChevronDown, Plus, Route, Trash2 } from 'lucide-react';
 import { db } from '../db/database';
 import { useApp } from '../context/AppContext';
@@ -562,6 +562,12 @@ export const TimelinePage: React.FC<TimelinePageProps> = ({
       )}
 
       {/* Activity List or Empty State */}
+      <m.div
+        key={`day-view-${safeSelectedDay}`}
+        initial={{ opacity: 0, y: 4 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.16, ease: MOTION_EASE.standard }}
+      >
       {dayActivities.length === 0 ? (
         <EmptyState
           icon={<Calendar className="w-7 h-7" />}
@@ -581,18 +587,12 @@ export const TimelinePage: React.FC<TimelinePageProps> = ({
             const isExpanded = Boolean(expandedCompletedDays[dayNum]);
 
             const renderDayItems = () => (
-              <AnimatePresence initial={false}>
+              <div className="space-y-2.5">
                 {groupItems.map((act, idx) => {
                   const nextAct = idx < groupItems.length - 1 ? groupItems[idx + 1] : undefined;
                   const leg = nextAct ? legMetrics.get(makeLegKey(act.id, nextAct.id)) : undefined;
                   return (
-                    <m.div
-                      key={`all-${dayNum}-${act.id}`}
-                      initial={{ opacity: 0, y: 8 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      transition={getStaggerTransition(idx)}
-                      className="space-y-2"
-                    >
+                    <div key={`all-${dayNum}-${act.id}`} className="space-y-2">
                       <ActivityCard
                         activity={act}
                         tripDestination={trip.destination}
@@ -624,10 +624,10 @@ export const TimelinePage: React.FC<TimelinePageProps> = ({
                           </span>
                         </div>
                       )}
-                    </m.div>
+                    </div>
                   );
                 })}
-              </AnimatePresence>
+              </div>
             );
 
             if (isDayAllCompleted) {
@@ -744,55 +744,48 @@ export const TimelinePage: React.FC<TimelinePageProps> = ({
         </div>
       ) : (
         <div className="space-y-2.5">
-          <AnimatePresence initial={false}>
-            {dayActivities.map((act, idx) => {
-              const nextAct = idx < dayActivities.length - 1 ? dayActivities[idx + 1] : undefined;
-              const leg = nextAct ? legMetrics.get(makeLegKey(act.id, nextAct.id)) : undefined;
-              return (
-                <m.div
-                  key={`${safeSelectedDay}-${act.id}`}
-                  initial={{ opacity: 0, y: 8 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={getStaggerTransition(idx)}
-                  className="space-y-2"
-                >
-                  <ActivityCard
-                    activity={act}
-                    tripDestination={trip.destination}
-                    isFirst={idx === 0}
-                    isLast={idx === dayActivities.length - 1}
-                    isPastSchedule={
-                      !act.completed &&
-                      isActivityPastSchedule(trip.startDate, act.dayNumber, act.time)
-                    }
-                    actualSpent={act.id !== undefined ? actualByActivityId.get(act.id) ?? 0 : 0}
-                    onToggleComplete={handleToggleComplete}
-                    onLogExpense={openLogExpenseForActivity}
-                    onEdit={openEditSheet}
-                    onReorder={(delta) => handleReorder(idx, delta)}
-                    onMoveDay={openMoveSheet}
-                    onOpenMaps={openGoogleMaps}
-                  />
-                  {leg && (
-                    <div className="flex items-center justify-center">
-                      <span
-                        className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-medium tabular-nums-strict"
-                        style={{
-                          background: 'var(--bg-subtle)',
-                          color: 'var(--text-secondary)',
-                        }}
-                      >
-                        <Car className="w-3 h-3 shrink-0" aria-hidden="true" />
-                        <span>{formatLegMetric(leg, lang)}</span>
-                      </span>
-                    </div>
-                  )}
-                </m.div>
-              );
-            })}
-          </AnimatePresence>
+          {dayActivities.map((act, idx) => {
+            const nextAct = idx < dayActivities.length - 1 ? dayActivities[idx + 1] : undefined;
+            const leg = nextAct ? legMetrics.get(makeLegKey(act.id, nextAct.id)) : undefined;
+            return (
+              <div key={`${safeSelectedDay}-${act.id}`} className="space-y-2">
+                <ActivityCard
+                  activity={act}
+                  tripDestination={trip.destination}
+                  isFirst={idx === 0}
+                  isLast={idx === dayActivities.length - 1}
+                  isPastSchedule={
+                    !act.completed &&
+                    isActivityPastSchedule(trip.startDate, act.dayNumber, act.time)
+                  }
+                  actualSpent={act.id !== undefined ? actualByActivityId.get(act.id) ?? 0 : 0}
+                  onToggleComplete={handleToggleComplete}
+                  onLogExpense={openLogExpenseForActivity}
+                  onEdit={openEditSheet}
+                  onReorder={(delta) => handleReorder(idx, delta)}
+                  onMoveDay={openMoveSheet}
+                  onOpenMaps={openGoogleMaps}
+                />
+                {leg && (
+                  <div className="flex items-center justify-center">
+                    <span
+                      className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-medium tabular-nums-strict"
+                      style={{
+                        background: 'var(--bg-subtle)',
+                        color: 'var(--text-secondary)',
+                      }}
+                    >
+                      <Car className="w-3 h-3 shrink-0" aria-hidden="true" />
+                      <span>{formatLegMetric(leg, lang)}</span>
+                    </span>
+                  </div>
+                )}
+              </div>
+            );
+          })}
         </div>
       )}
+      </m.div>
 
       {/* Add / Edit Sheet (key increments only on open so close slide-down animates smoothly) */}
       <ActivityFormSheet
