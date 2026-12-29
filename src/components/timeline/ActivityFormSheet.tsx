@@ -1,10 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ClipboardPaste, ExternalLink, Loader2, MapPin, RefreshCw, Trash2, X } from 'lucide-react';
+import { Trash2 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import type { Activity, ActivityCategory } from '../../types/models';
 import { parseGoogleMapsInput, resolveGoogleMapsShortUrl } from '../../utils/geoUtils';
 import { BottomSheet } from '../BottomSheet';
 import { AppButton, FormField } from '../ui';
+import { MapsPinField } from './MapsPinField';
 
 const CATEGORIES: ActivityCategory[] = ['Wisata', 'Kuliner', 'Transport', 'Hotel', 'Belanja', 'Lainnya'];
 
@@ -280,94 +281,30 @@ export const ActivityFormSheet: React.FC<ActivityFormSheetProps> = ({
           />
         </FormField>
 
-        {/* Clean Google Maps Link Input (Single Flow) */}
-        <div className="space-y-1.5">
-          <div className="flex items-center justify-between gap-2">
-            <label htmlFor="act-maps-url" className="field-label">
-              {t('mapsLinkLabel')}
-            </label>
-            <button
-              type="button"
-              onClick={handleOpenGoogleMaps}
-              className="text-xs font-semibold inline-flex items-center gap-1 cursor-pointer hover:opacity-80"
-              style={{ color: 'var(--brand-primary)' }}
-            >
-              <span>{t('searchOnGmaps')}</span>
-              <ExternalLink className="w-3 h-3" />
-            </button>
-          </div>
-          <div className="flex gap-2">
-            <div className="relative flex-1">
-              <input
-                id="act-maps-url"
-                type="url"
-                className={`field-input ${mapsUrlInput ? '!pr-9' : ''}`}
-                value={mapsUrlInput}
-                onChange={(e) => applyMapsLink(e.target.value)}
-                placeholder={t('mapsLinkPlaceholder')}
-              />
-              {mapsUrlInput && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    resolveSeqRef.current += 1;
-                    setMapsUrlInput('');
-                    setCoords(null);
-                    setResolvingLink(false);
-                    setResolveFailed(false);
-                  }}
-                  aria-label="Hapus link"
-                  className="w-6 h-6 rounded-full flex items-center justify-center absolute right-2.5 top-1/2 -translate-y-1/2 cursor-pointer hover:opacity-80"
-                  style={{ background: 'var(--bg-subtle)', color: 'var(--text-secondary)' }}
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              )}
-            </div>
-            <AppButton
-              variant="secondary"
-              onClick={handlePasteFromClipboard}
-              className="shrink-0 !px-3.5"
-              leftIcon={<ClipboardPaste className="w-3.5 h-3.5" />}
-            >
-              {t('pasteLink')}
-            </AppButton>
-          </div>
-          <div className="text-[11px] flex items-center justify-between gap-2" style={{ color: 'var(--text-muted)' }}>
-            <span className="flex items-center gap-1.5 min-w-0">
-              {resolvingLink ? (
-                <>
-                  <Loader2 className="w-3 h-3 animate-spin shrink-0" style={{ color: 'var(--brand-primary)' }} />
-                  <span>{lang === 'id' ? 'Mengambil koordinat pin dari Google Maps...' : 'Resolving map pin from Google Maps...'}</span>
-                </>
-              ) : coords ? (
-                <>
-                  <MapPin className="w-3 h-3 shrink-0" style={{ color: 'var(--status-success)' }} />
-                  <span style={{ color: 'var(--status-success)' }}>{t('pinActive')}</span>
-                </>
-              ) : resolveFailed ? (
-                <span style={{ color: 'var(--status-warning)' }}>
-                  {lang === 'id'
-                    ? 'Pin belum terbaca. Pastikan koneksi aktif lalu coba lagi.'
-                    : 'Could not read map pin. Check your connection and retry.'}
-                </span>
-              ) : (
-                <span>{t('mapsLinkHint')}</span>
-              )}
-            </span>
-            {resolveFailed && mapsUrlInput && !resolvingLink && (
-              <button
-                type="button"
-                onClick={() => void applyMapsLink(mapsUrlInput)}
-                className="inline-flex items-center gap-1 font-semibold shrink-0 cursor-pointer hover:opacity-80"
-                style={{ color: 'var(--brand-primary)' }}
-              >
-                <RefreshCw className="w-3 h-3" />
-                <span>{lang === 'id' ? 'Coba lagi' : 'Retry'}</span>
-              </button>
-            )}
-          </div>
-        </div>
+        {/* Structured 2-Step Google Maps Pin Field */}
+        <MapsPinField
+          searchQuery={location.trim() || title.trim() || destination}
+          hasCustomQuery={Boolean(location.trim() || title.trim())}
+          mapsUrlInput={mapsUrlInput}
+          hasCoords={Boolean(coords)}
+          resolvingLink={resolvingLink}
+          resolveFailed={resolveFailed}
+          onChangeUrl={(raw) => void applyMapsLink(raw)}
+          onClearAll={() => {
+            resolveSeqRef.current += 1;
+            setMapsUrlInput('');
+            setCoords(null);
+            setResolvingLink(false);
+            setResolveFailed(false);
+          }}
+          onPasteClipboard={() => void handlePasteFromClipboard()}
+          onOpenGoogleMaps={handleOpenGoogleMaps}
+          onRetryResolve={() => {
+            if (mapsUrlInput && !resolvingLink) {
+              void applyMapsLink(mapsUrlInput);
+            }
+          }}
+        />
 
         <FormField label={t('estimatedCost')}>
           <input

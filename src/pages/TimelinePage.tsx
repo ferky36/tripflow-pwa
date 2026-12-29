@@ -602,7 +602,6 @@ export const TimelinePage: React.FC<TimelinePageProps> = ({ trip, onNavigateTab 
                           onToggleComplete={handleToggleComplete}
                           onLogExpense={openLogExpenseForActivity}
                           onEdit={openEditSheet}
-                          onDelete={handleDeleteActivity}
                           onReorder={(delta) => handleReorder(idx, delta, groupItems)}
                           onMoveDay={openMoveSheet}
                           onOpenMaps={openGoogleMaps}
@@ -655,7 +654,6 @@ export const TimelinePage: React.FC<TimelinePageProps> = ({ trip, onNavigateTab 
                     onToggleComplete={handleToggleComplete}
                     onLogExpense={openLogExpenseForActivity}
                     onEdit={openEditSheet}
-                    onDelete={handleDeleteActivity}
                     onReorder={(delta) => handleReorder(idx, delta)}
                     onMoveDay={openMoveSheet}
                     onOpenMaps={openGoogleMaps}

@@ -8,9 +8,7 @@ import {
   Clock,
   ExternalLink,
   MapPin,
-  Pencil,
   Receipt,
-  Trash2,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import type { Activity } from '../../types/models';
@@ -26,7 +24,6 @@ interface ActivityCardProps {
   onToggleComplete: (activity: Activity) => void;
   onLogExpense?: (activity: Activity) => void;
   onEdit: (activity: Activity) => void;
-  onDelete: (activity: Activity) => void;
   onReorder: (delta: -1 | 1) => void;
   onMoveDay: (activity: Activity) => void;
   onOpenMaps: (activity: Activity) => void;
@@ -41,7 +38,6 @@ export const ActivityCard: React.FC<ActivityCardProps> = ({
   onToggleComplete,
   onLogExpense,
   onEdit,
-  onDelete,
   onReorder,
   onMoveDay,
   onOpenMaps,
@@ -58,7 +54,7 @@ export const ActivityCard: React.FC<ActivityCardProps> = ({
       exit={{ opacity: 0, scale: 0.98 }}
       transition={{ duration: 0.18, ease: MOTION_EASE.standard }}
       onClick={() => onEdit(activity)}
-      className={`rounded-[var(--radius-lg)] p-3.5 border cursor-pointer transition-all ${isCompleted ? 'opacity-75' : ''}`}
+      className={`rounded-[var(--radius-lg)] p-3.5 border cursor-pointer transition-all active:scale-[0.99] ${isCompleted ? 'opacity-75' : ''}`}
       style={{
         background: 'var(--bg-surface)',
         borderColor: isCompleted ? 'var(--status-success)' : 'var(--border-subtle)',
@@ -160,22 +156,6 @@ export const ActivityCard: React.FC<ActivityCardProps> = ({
             onClick={() => onMoveDay(activity)}
           >
             <ArrowRightLeft className="w-3.5 h-3.5" />
-          </IconButton>
-          <IconButton
-            size="sm"
-            variant="surface"
-            aria-label={t('editActivity')}
-            onClick={() => onEdit(activity)}
-          >
-            <Pencil className="w-3.5 h-3.5" />
-          </IconButton>
-          <IconButton
-            size="sm"
-            variant="danger"
-            aria-label={t('delete')}
-            onClick={() => onDelete(activity)}
-          >
-            <Trash2 className="w-3.5 h-3.5" />
           </IconButton>
         </div>
       </div>
