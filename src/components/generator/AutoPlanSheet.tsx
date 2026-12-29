@@ -19,11 +19,14 @@ import { triggerHapticLight } from '../../platform/safeArea';
 import {
   computeBudgetBreakdown,
   estimateBudgetTarget,
-  generateOfflineItinerary,
   POPULAR_DESTINATIONS,
   type GeneratedPlan,
   type TravelStyle,
 } from '../../utils/offlineGenerator';
+import {
+  generateSmartItinerary,
+  type PlanSource,
+} from '../../utils/onlinePlanGenerator';
 import { BottomSheet } from '../BottomSheet';
 import { AppButton } from '../ui';
 import { GeneratedPlanPreview } from './GeneratedPlanPreview';
@@ -107,28 +110,50 @@ export const AutoPlanSheet: React.FC<AutoPlanSheetProps> = ({
 
   const [variationSeed, setVariationSeed] = useState(0);
   const [plan, setPlan] = useState<GeneratedPlan | null>(null);
+  const [planSource, setPlanSource] = useState<PlanSource>('offline');
+  const [regenerating, setRegenerating] = useState(false);
   const [draftTripName, setDraftTripName] = useState('');
   const [includePacking, setIncludePacking] = useState(true);
   const [applying, setApplying] = useState(false);
 
-  const runGenerate = (nextSeed: number, withProcessing = false) => {
-    const result = generateOfflineItinerary(destination, days, travelers, style, nextSeed);
+  const runGenerate = async (nextSeed: number, withProcessing = false) => {
     setVariationSeed(nextSeed);
-    setPlan(result);
-    setDraftTripName(result.tripName);
     triggerHapticLight();
 
+    const reducedMotion =
+      typeof window !== 'undefined' &&
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    const minDelayMs = withProcessing ? (reducedMotion ? 200 : 700) : 0;
+    const startedAt = Date.now();
+
     if (withProcessing) {
-      const reducedMotion =
-        typeof window !== 'undefined' &&
-        window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
       setStep('processing');
-      window.setTimeout(() => {
-        setStep('preview');
-        triggerHapticLight();
-      }, reducedMotion ? 220 : 1200);
     } else {
+      setRegenerating(true);
+    }
+
+    try {
+      const { plan: result, source } = await generateSmartItinerary({
+        destination,
+        days,
+        travelers,
+        style,
+        lang,
+        variationSeed: nextSeed,
+      });
+
+      const elapsed = Date.now() - startedAt;
+      if (minDelayMs > elapsed) {
+        await new Promise((resolve) => window.setTimeout(resolve, minDelayMs - elapsed));
+      }
+
+      setPlan(result);
+      setPlanSource(source);
+      setDraftTripName(result.tripName);
       setStep('preview');
+      triggerHapticLight();
+    } finally {
+      setRegenerating(false);
     }
   };
 
@@ -242,7 +267,7 @@ export const AutoPlanSheet: React.FC<AutoPlanSheetProps> = ({
         fullWidth
         size="lg"
         leftIcon={<Compass className="w-4 h-4" />}
-        onClick={() => runGenerate(0, true)}
+        onClick={() => void runGenerate(0, true)}
       >
         {dynamicCtaLabel}
       </AppButton>
@@ -462,20 +487,40 @@ export const AutoPlanSheet: React.FC<AutoPlanSheetProps> = ({
           <div className="space-y-3.5 pt-1">
             {/* Step 2 Navigation Bar */}
             <div className="flex items-center justify-between gap-2">
-              <button
-                type="button"
-                onClick={() => setStep('configure')}
-                className="inline-flex items-center gap-1.5 text-xs font-semibold cursor-pointer hover:opacity-80"
-                style={{ color: 'var(--text-secondary)' }}
-              >
-                <ArrowLeft className="w-3.5 h-3.5" />
-                <span>{lang === 'id' ? 'Ubah Pengaturan' : 'Edit Settings'}</span>
-              </button>
+              <div className="flex items-center gap-2 min-w-0">
+                <button
+                  type="button"
+                  onClick={() => setStep('configure')}
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold cursor-pointer hover:opacity-80 shrink-0"
+                  style={{ color: 'var(--text-secondary)' }}
+                >
+                  <ArrowLeft className="w-3.5 h-3.5" />
+                  <span>{lang === 'id' ? 'Ubah' : 'Edit'}</span>
+                </button>
+                <span
+                  className="px-2 py-0.5 rounded-full text-[10px] font-semibold truncate"
+                  style={{
+                    background:
+                      planSource === 'offline' ? 'var(--bg-subtle)' : 'var(--brand-primary-soft)',
+                    color:
+                      planSource === 'offline' ? 'var(--text-secondary)' : 'var(--brand-primary)',
+                  }}
+                >
+                  {planSource === 'gemini'
+                    ? 'Gemini AI'
+                    : planSource === 'groq'
+                      ? 'Groq AI'
+                      : lang === 'id'
+                        ? 'Mode Offline'
+                        : 'Offline Preset'}
+                </span>
+              </div>
               <AppButton
                 size="sm"
                 variant="secondary"
+                loading={regenerating}
                 leftIcon={<RefreshCw className="w-3.5 h-3.5" />}
-                onClick={() => runGenerate(variationSeed + 1)}
+                onClick={() => void runGenerate(variationSeed + 1)}
               >
                 {t('regenerateBtn')}
               </AppButton>
@@ -491,8 +536,8 @@ export const AutoPlanSheet: React.FC<AutoPlanSheetProps> = ({
               onIncludePackingChange={setIncludePacking}
               applying={applying}
               embedded
-              onRefreshDraft={() => runGenerate(0)}
-              onRegenerate={() => runGenerate(variationSeed + 1)}
+              onRefreshDraft={() => void runGenerate(0)}
+              onRegenerate={() => void runGenerate(variationSeed + 1)}
               onRemoveActivity={handleRemoveDraftActivity}
               onApply={handleApplyTrip}
             />

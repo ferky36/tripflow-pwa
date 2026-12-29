@@ -2,6 +2,7 @@ import { defineConfig, loadEnv, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { VitePWA } from 'vite-plugin-pwa';
+import { onRequestPost as handleGeneratePlan } from './functions/api/generate-plan.ts';
 
 const ALLOWED_MAPS_HOSTS = new Set([
   'maps.app.goo.gl',
@@ -113,7 +114,7 @@ async function fetchGooglePage(url: string): Promise<Response> {
   });
 }
 
-function mapsResolverDevPlugin(geminiApiKey?: string): Plugin {
+function mapsResolverDevPlugin(geminiApiKey?: string, groqApiKey?: string): Plugin {
   return {
     name: 'tripflow-maps-resolver-dev',
     configureServer(server) {
@@ -416,6 +417,39 @@ function mapsResolverDevPlugin(geminiApiKey?: string): Plugin {
         }
       });
 
+      server.middlewares.use('/api/generate-plan', async (req, res) => {
+        res.setHeader('Content-Type', 'application/json');
+        if (req.method !== 'POST') {
+          res.statusCode = 405;
+          res.end(JSON.stringify({ error: 'Method not allowed' }));
+          return;
+        }
+        try {
+          const chunks: Buffer[] = [];
+          for await (const chunk of req) {
+            chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+          }
+          const rawBody = Buffer.concat(chunks).toString('utf8');
+          const webReq = new Request('http://localhost/api/generate-plan', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: rawBody,
+          });
+          const webRes = await handleGeneratePlan({
+            request: webReq,
+            env: {
+              GEMINI_API_KEY: geminiApiKey,
+              GROQ_API_KEY: groqApiKey,
+            },
+          });
+          res.statusCode = webRes.status;
+          res.end(await webRes.text());
+        } catch {
+          res.statusCode = 200;
+          res.end(JSON.stringify({ plan: null, provider: 'none' }));
+        }
+      });
+
       const localShortStore = new Map<string, string>();
       const shortIdChars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
       const generateDevShortId = (len = 7) =>
@@ -487,10 +521,11 @@ function mapsResolverDevPlugin(geminiApiKey?: string): Plugin {
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '');
   const geminiApiKey = (env.GEMINI_API_KEY || process.env.GEMINI_API_KEY || '').trim() || undefined;
+  const groqApiKey = (env.GROQ_API_KEY || process.env.GROQ_API_KEY || '').trim() || undefined;
 
   return {
   plugins: [
-    mapsResolverDevPlugin(geminiApiKey),
+    mapsResolverDevPlugin(geminiApiKey, groqApiKey),
     react(),
     tailwindcss(),
     VitePWA({
