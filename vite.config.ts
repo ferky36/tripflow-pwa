@@ -3,6 +3,7 @@ import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { VitePWA } from 'vite-plugin-pwa';
 import { onRequestPost as handleGeneratePlan } from './functions/api/generate-plan.ts';
+import { onRequestPost as handleScanReceipt } from './functions/api/scan-receipt.ts';
 
 const ALLOWED_MAPS_HOSTS = new Set([
   'maps.app.goo.gl',
@@ -447,6 +448,39 @@ function mapsResolverDevPlugin(geminiApiKey?: string, groqApiKey?: string): Plug
         } catch {
           res.statusCode = 200;
           res.end(JSON.stringify({ plan: null, provider: 'none' }));
+        }
+      });
+
+      server.middlewares.use('/api/scan-receipt', async (req, res) => {
+        res.setHeader('Content-Type', 'application/json');
+        if (req.method !== 'POST') {
+          res.statusCode = 405;
+          res.end(JSON.stringify({ error: 'Method not allowed' }));
+          return;
+        }
+        try {
+          const chunks: Buffer[] = [];
+          for await (const chunk of req) {
+            chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+          }
+          const rawBody = Buffer.concat(chunks).toString('utf8');
+          const webReq = new Request('http://localhost/api/scan-receipt', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: rawBody,
+          });
+          const webRes = await handleScanReceipt({
+            request: webReq,
+            env: {
+              GEMINI_API_KEY: geminiApiKey,
+              GROQ_API_KEY: groqApiKey,
+            },
+          });
+          res.statusCode = webRes.status;
+          res.end(await webRes.text());
+        } catch {
+          res.statusCode = 200;
+          res.end(JSON.stringify({ receipt: null, provider: 'none' }));
         }
       });
 

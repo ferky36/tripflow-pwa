@@ -13,6 +13,8 @@ import { computeItemizedTotals } from '../../utils/splitBill';
 import { BottomSheet } from '../BottomSheet';
 import { AppButton, CurrencyInput, FormField, SegmentedControl } from '../ui';
 import { ExpenseItemizedEditor } from './ExpenseItemizedEditor';
+import { ReceiptScanBanner } from './ReceiptScanBanner';
+import type { ScannedReceiptData } from '../../utils/receiptScanner';
 
 const EXPENSE_CATS: ExpenseCategory[] = [
   'Akomodasi',
@@ -167,6 +169,38 @@ export const ExpenseFormSheet: React.FC<ExpenseFormSheetProps> = ({
     );
   };
 
+  const handleReceiptScanned = (receipt: ScannedReceiptData) => {
+    if (receipt.merchantName) setTitle(receipt.merchantName);
+    setCategory(receipt.category);
+
+    if (isGroupTrip && receipt.items.length > 0) {
+      const defaultMemberId = paidBy || allMemberIds[0];
+      setSplitExpanded(true);
+      setSplitMode('itemized');
+      setItems(
+        receipt.items.map((it, idx) => ({
+          id: `scan-${Date.now()}-${idx}`,
+          name: it.name,
+          price: it.price,
+          discountType: it.discountAmount ? 'amount' : undefined,
+          discountValue: it.discountAmount || undefined,
+          memberIds: defaultMemberId ? [defaultMemberId] : [],
+        }))
+      );
+      setTaxPercent(receipt.taxPercent > 0 ? String(receipt.taxPercent) : '');
+      setServicePercent(receipt.servicePercent > 0 ? String(receipt.servicePercent) : '');
+      setDiscountType('amount');
+      setDiscountValue(receipt.discountAmount > 0 ? String(receipt.discountAmount) : '');
+    } else if (receipt.grandTotal > 0) {
+      setAmount(String(receipt.grandTotal));
+    }
+
+    showToast(
+      lang === 'id' ? 'Data struk berhasil diisi!' : 'Receipt data filled!',
+      'success'
+    );
+  };
+
   const handleSubmit = async () => {
     const clean = title.trim();
     const finalAmount = splitMode === 'itemized' ? itemizedTotals.grandTotal : Math.round(Number(amount) || 0);
@@ -267,6 +301,13 @@ export const ExpenseFormSheet: React.FC<ExpenseFormSheetProps> = ({
       }
     >
       <div className="space-y-3.5 pt-1">
+        {!editingExpense && (
+          <ReceiptScanBanner
+            isGroupTrip={isGroupTrip}
+            onScanned={handleReceiptScanned}
+          />
+        )}
+
         <FormField label={t('expenseTitle')} required>
           <input
             type="text"
