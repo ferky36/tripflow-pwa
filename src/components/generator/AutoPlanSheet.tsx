@@ -1,11 +1,17 @@
 import React, { useState } from 'react';
 import {
   ArrowLeft,
+  Check,
   CheckCircle2,
+  Coffee,
   Compass,
+  MapPin,
   Minus,
   Plus,
   RefreshCw,
+  Users,
+  Wallet,
+  X,
 } from 'lucide-react';
 import { db } from '../../db/database';
 import { useApp } from '../../context/AppContext';
@@ -19,12 +25,13 @@ import {
   type TravelStyle,
 } from '../../utils/offlineGenerator';
 import { BottomSheet } from '../BottomSheet';
-import { AppButton, FormField } from '../ui';
+import { AppButton } from '../ui';
 import { GeneratedPlanPreview } from './GeneratedPlanPreview';
 import { PlanProcessingView } from './PlanProcessingView';
 
 const STYLE_OPTIONS: Array<{
   value: TravelStyle;
+  icon: React.FC<{ className?: string; 'aria-hidden'?: boolean }>;
   labelId: string;
   descId: string;
   labelEn: string;
@@ -32,6 +39,7 @@ const STYLE_OPTIONS: Array<{
 }> = [
   {
     value: 'Eksplorasi & Kuliner',
+    icon: Compass,
     labelId: 'Eksplorasi & Kuliner',
     descId: '3 spot/hari • Ikonik & lokal',
     labelEn: 'Explore & Culinary',
@@ -39,6 +47,7 @@ const STYLE_OPTIONS: Array<{
   },
   {
     value: 'Santai & Healing',
+    icon: Coffee,
     labelId: 'Santai & Healing',
     descId: '2 spot/hari • Mulai 10:00',
     labelEn: 'Relax & Healing',
@@ -46,6 +55,7 @@ const STYLE_OPTIONS: Array<{
   },
   {
     value: 'Hemat / Backpacker',
+    icon: Wallet,
     labelId: 'Hemat / Backpacker',
     descId: '3 spot/hari • Ramah budget',
     labelEn: 'Budget / Backpacker',
@@ -53,12 +63,23 @@ const STYLE_OPTIONS: Array<{
   },
   {
     value: 'Keluarga & Anak',
+    icon: Users,
     labelId: 'Keluarga & Anak',
     descId: '3 spot/hari • Ramah anak',
     labelEn: 'Family & Kids',
     descEn: '3 stops/day • Kid-friendly',
   },
 ];
+
+function formatDateRangePreview(startDateStr: string, days: number, lang: 'id' | 'en'): string {
+  const start = new Date(`${startDateStr}T00:00:00`);
+  if (Number.isNaN(start.getTime())) return '';
+  const end = new Date(start);
+  end.setDate(start.getDate() + Math.max(0, days - 1));
+  const locale = lang === 'id' ? 'id-ID' : 'en-US';
+  const fmt = (d: Date) => d.toLocaleDateString(locale, { day: 'numeric', month: 'short' });
+  return days <= 1 ? fmt(start) : `${fmt(start)} – ${fmt(end)}`;
+}
 
 function scrollChipToCenter(el: HTMLElement | null) {
   el?.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
@@ -196,6 +217,14 @@ export const AutoPlanSheet: React.FC<AutoPlanSheetProps> = ({
         : 'Itinerary Preview'
       : t('genTitle');
 
+  const cleanDest = destination.trim();
+  const dateRangePreview = formatDateRangePreview(startDate, days, lang);
+  const dynamicCtaLabel = cleanDest
+    ? lang === 'id'
+      ? `Buat Rencana ${days} Hari ke ${cleanDest}`
+      : `Plan ${days}-Day ${cleanDest} Trip`
+    : t('generateBtn');
+
   const sheetFooter =
     step === 'processing' ? undefined : step === 'preview' && plan ? (
       <AppButton
@@ -215,7 +244,7 @@ export const AutoPlanSheet: React.FC<AutoPlanSheetProps> = ({
         leftIcon={<Compass className="w-4 h-4" />}
         onClick={() => runGenerate(0, true)}
       >
-        {t('generateBtn')}
+        {dynamicCtaLabel}
       </AppButton>
     );
 
@@ -229,16 +258,41 @@ export const AutoPlanSheet: React.FC<AutoPlanSheetProps> = ({
         />
       ) : step === 'configure' ? (
         <div className="space-y-4 pt-1">
-          <p className="text-xs leading-relaxed" style={{ color: 'var(--text-muted)' }}>
-            {t('genDesc')}
-          </p>
+          {/* Unified Destination Block (Input + Quick Popular Chips) */}
+          <div className="space-y-2.5">
+            <label htmlFor="autoplan-dest" className="field-label">
+              {lang === 'id' ? 'Ke mana tujuanmu?' : 'Where are you heading?'}
+            </label>
+            <div className="relative">
+              <MapPin
+                className="w-4 h-4 pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2"
+                style={{ color: 'var(--brand-primary)' }}
+                aria-hidden="true"
+              />
+              <input
+                id="autoplan-dest"
+                type="text"
+                className={`field-input !pl-10 ${destination ? '!pr-9' : ''}`}
+                value={destination}
+                onChange={(e) => setDestination(e.target.value)}
+                placeholder={t('welcomeDestPlaceholder')}
+              />
+              {destination && (
+                <button
+                  type="button"
+                  onClick={() => setDestination('')}
+                  aria-label={lang === 'id' ? 'Hapus tujuan' : 'Clear destination'}
+                  className="w-7 h-7 rounded-full flex items-center justify-center absolute right-2 top-1/2 -translate-y-1/2 cursor-pointer hover:opacity-80 focus-ring-visible"
+                  style={{ background: 'var(--bg-subtle)', color: 'var(--text-secondary)' }}
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
 
-          {/* Popular Destinations (Horizontal auto-center strip) */}
-          <div className="field-group">
-            <span className="field-label">{t('popularDest')}</span>
             <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
               {POPULAR_DESTINATIONS.map((dest) => {
-                const active = destination.trim().toLowerCase() === dest.toLowerCase();
+                const active = cleanDest.toLowerCase() === dest.toLowerCase();
                 return (
                   <button
                     key={dest}
@@ -260,115 +314,143 @@ export const AutoPlanSheet: React.FC<AutoPlanSheetProps> = ({
             </div>
           </div>
 
-          {/* Custom Destination */}
-          <FormField label={t('customDest')}>
-            <input
-              type="text"
-              className="field-input"
-              value={destination}
-              onChange={(e) => setDestination(e.target.value)}
-              placeholder={t('welcomeDestPlaceholder')}
-            />
-          </FormField>
-
-          {/* Start Date */}
-          <FormField label={t('startDate')}>
-            <input
-              type="date"
-              className="field-input"
-              value={startDate}
-              onChange={(e) => setStartDate(e.target.value)}
-            />
-          </FormField>
-
-          {/* Duration & Travelers */}
-          <div className="grid grid-cols-2 gap-3">
-            <div className="field-group">
-              <span className="field-label">{t('durationDays')}</span>
-              <div
-                className="h-[44px] rounded-[var(--radius-md)] border flex items-center justify-between px-2"
-                style={{ borderColor: 'var(--border-strong)', background: 'var(--app-input-bg)' }}
-              >
-                <button
-                  type="button"
-                  aria-label="Decrease days"
-                  onClick={() => setDays((d) => Math.max(1, d - 1))}
-                  className="w-8 h-8 rounded-[var(--radius-sm)] flex items-center justify-center cursor-pointer"
-                  style={{ background: 'var(--bg-subtle)' }}
-                >
-                  <Minus className="w-3.5 h-3.5" />
-                </button>
-                <span className="text-sm font-bold tabular-nums-strict">{days}</span>
-                <button
-                  type="button"
-                  aria-label="Increase days"
-                  onClick={() => setDays((d) => Math.min(14, d + 1))}
-                  className="w-8 h-8 rounded-[var(--radius-sm)] flex items-center justify-center cursor-pointer"
-                  style={{ background: 'var(--bg-subtle)' }}
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                </button>
+          {/* Grouped Trip Details Card (Start Date + Duration + Travelers) */}
+          <div
+            className="rounded-[var(--radius-lg)] p-3.5 border space-y-3"
+            style={{ background: 'var(--bg-canvas)', borderColor: 'var(--border-subtle)' }}
+          >
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <label htmlFor="autoplan-start" className="field-label">
+                  {t('startDate')}
+                </label>
+                {dateRangePreview && (
+                  <span
+                    className="text-[11px] font-semibold tabular-nums-strict"
+                    style={{ color: 'var(--brand-primary)' }}
+                  >
+                    {dateRangePreview}
+                  </span>
+                )}
               </div>
+              <input
+                id="autoplan-start"
+                type="date"
+                className="field-input"
+                value={startDate}
+                onChange={(e) => setStartDate(e.target.value)}
+              />
             </div>
 
-            <div className="field-group">
-              <span className="field-label">{t('travelers')}</span>
-              <div
-                className="h-[44px] rounded-[var(--radius-md)] border flex items-center justify-between px-2"
-                style={{ borderColor: 'var(--border-strong)', background: 'var(--app-input-bg)' }}
-              >
-                <button
-                  type="button"
-                  aria-label="Decrease travelers"
-                  onClick={() => setTravelers((p) => Math.max(1, p - 1))}
-                  className="w-8 h-8 rounded-[var(--radius-sm)] flex items-center justify-center cursor-pointer"
-                  style={{ background: 'var(--bg-subtle)' }}
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <span className="field-label">{t('durationDays')}</span>
+                <div
+                  className="h-[44px] rounded-[var(--radius-md)] border flex items-center justify-between px-2"
+                  style={{ borderColor: 'var(--border-strong)', background: 'var(--app-input-bg)' }}
                 >
-                  <Minus className="w-3.5 h-3.5" />
-                </button>
-                <span className="text-sm font-bold tabular-nums-strict">{travelers}</span>
-                <button
-                  type="button"
-                  aria-label="Increase travelers"
-                  onClick={() => setTravelers((p) => Math.min(20, p + 1))}
-                  className="w-8 h-8 rounded-[var(--radius-sm)] flex items-center justify-center cursor-pointer"
-                  style={{ background: 'var(--bg-subtle)' }}
+                  <button
+                    type="button"
+                    aria-label="Decrease days"
+                    onClick={() => setDays((d) => Math.max(1, d - 1))}
+                    className="w-8 h-8 rounded-[var(--radius-sm)] flex items-center justify-center cursor-pointer active:scale-95 transition-transform focus-ring-visible"
+                    style={{ background: 'var(--bg-subtle)' }}
+                  >
+                    <Minus className="w-3.5 h-3.5" />
+                  </button>
+                  <span className="text-sm font-bold tabular-nums-strict">{days}</span>
+                  <button
+                    type="button"
+                    aria-label="Increase days"
+                    onClick={() => setDays((d) => Math.min(14, d + 1))}
+                    className="w-8 h-8 rounded-[var(--radius-sm)] flex items-center justify-center cursor-pointer active:scale-95 transition-transform focus-ring-visible"
+                    style={{ background: 'var(--bg-subtle)' }}
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <span className="field-label">{t('travelers')}</span>
+                <div
+                  className="h-[44px] rounded-[var(--radius-md)] border flex items-center justify-between px-2"
+                  style={{ borderColor: 'var(--border-strong)', background: 'var(--app-input-bg)' }}
                 >
-                  <Plus className="w-3.5 h-3.5" />
-                </button>
+                  <button
+                    type="button"
+                    aria-label="Decrease travelers"
+                    onClick={() => setTravelers((p) => Math.max(1, p - 1))}
+                    className="w-8 h-8 rounded-[var(--radius-sm)] flex items-center justify-center cursor-pointer active:scale-95 transition-transform focus-ring-visible"
+                    style={{ background: 'var(--bg-subtle)' }}
+                  >
+                    <Minus className="w-3.5 h-3.5" />
+                  </button>
+                  <span className="text-sm font-bold tabular-nums-strict">{travelers}</span>
+                  <button
+                    type="button"
+                    aria-label="Increase travelers"
+                    onClick={() => setTravelers((p) => Math.min(20, p + 1))}
+                    className="w-8 h-8 rounded-[var(--radius-sm)] flex items-center justify-center cursor-pointer active:scale-95 transition-transform focus-ring-visible"
+                    style={{ background: 'var(--bg-subtle)' }}
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                  </button>
+                </div>
               </div>
             </div>
           </div>
 
-          {/* Visual Travel Style Selector (2x2 Balanced Cards) */}
-          <div className="field-group">
+          {/* Visual Travel Style Selector (2x2 Cards with Subtle Icons & Active Check) */}
+          <div className="space-y-2">
             <span className="field-label">{t('travelStyle')}</span>
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-2 gap-2.5">
               {STYLE_OPTIONS.map((opt) => {
                 const active = style === opt.value;
+                const Icon = opt.icon;
                 return (
                   <button
                     key={opt.value}
                     type="button"
                     onClick={() => setStyle(opt.value)}
-                    className="p-3 rounded-[var(--radius-md)] border text-left flex flex-col justify-start cursor-pointer transition-colors focus-ring-visible"
+                    aria-pressed={active}
+                    className="relative p-3 rounded-[var(--radius-md)] border text-left flex flex-col gap-1.5 cursor-pointer transition-all active:scale-[0.98] focus-ring-visible"
                     style={{
-                      background: active ? 'var(--brand-primary-soft)' : 'var(--bg-subtle)',
+                      background: active ? 'var(--brand-primary-soft)' : 'var(--bg-surface)',
                       borderColor: active ? 'var(--brand-primary)' : 'var(--border-subtle)',
                     }}
                   >
-                    <p
-                      className="text-xs font-bold leading-snug"
-                      style={{ color: active ? 'var(--brand-primary)' : 'var(--text-primary)' }}
-                    >
-                      {lang === 'id' ? opt.labelId : opt.labelEn}
-                    </p>
-                    <p
-                      className="text-[11px] mt-0.5 leading-snug"
-                      style={{ color: 'var(--text-muted)' }}
-                    >
-                      {lang === 'id' ? opt.descId : opt.descEn}
-                    </p>
+                    <div className="flex items-center justify-between gap-1">
+                      <Icon
+                        className="w-4 h-4 shrink-0"
+                        aria-hidden={true}
+                      />
+                      {active && (
+                        <span
+                          className="w-4 h-4 rounded-full flex items-center justify-center shrink-0"
+                          style={{
+                            background: 'var(--brand-primary)',
+                            color: 'var(--brand-on-primary)',
+                          }}
+                        >
+                          <Check className="w-2.5 h-2.5 stroke-[3]" aria-hidden="true" />
+                        </span>
+                      )}
+                    </div>
+                    <div>
+                      <p
+                        className="text-xs font-bold leading-snug"
+                        style={{ color: active ? 'var(--brand-primary)' : 'var(--text-primary)' }}
+                      >
+                        {lang === 'id' ? opt.labelId : opt.labelEn}
+                      </p>
+                      <p
+                        className="text-[11px] mt-0.5 leading-snug"
+                        style={{ color: 'var(--text-muted)' }}
+                      >
+                        {lang === 'id' ? opt.descId : opt.descEn}
+                      </p>
+                    </div>
                   </button>
                 );
               })}
