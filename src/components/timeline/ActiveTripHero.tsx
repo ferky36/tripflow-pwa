@@ -4,6 +4,8 @@ import { useApp } from '../../context/AppContext';
 import type { Activity } from '../../types/models';
 import {
   getCachedPlacePhoto,
+  isValidDisplayPhotoUrl,
+  pickPhotoQuery,
   resolveAndPersistActivityPhoto,
 } from '../../utils/placePhoto';
 import { isActivityPastSchedule } from '../../utils/scheduleUtils';
@@ -68,18 +70,24 @@ export const ActiveTripHero: React.FC<ActiveTripHeroProps> = ({
 
   const activeIndex = manualIndex !== -1 ? manualIndex : autoIndex;
   const activeActivity = activities[activeIndex] ?? activities[0] ?? null;
-  const photoLookupKey = activeActivity
-    ? `${activeActivity.title.trim().toLowerCase()}|${tripDestination.trim().toLowerCase()}`
+  const activePhotoQuery = activeActivity
+    ? pickPhotoQuery(activeActivity.title, activeActivity.location)
     : '';
+  const photoLookupKey = activeActivity
+    ? `${activePhotoQuery.toLowerCase()}|${tripDestination.trim().toLowerCase()}`
+    : '';
+  const validStoredPhoto = isValidDisplayPhotoUrl(activeActivity?.photoUrl)
+    ? activeActivity?.photoUrl ?? null
+    : null;
 
   useEffect(() => {
-    if (!activeActivity || activeActivity.photoUrl || activeActivity.id === undefined) return;
-    if (getCachedPlacePhoto(activeActivity.title, tripDestination) !== undefined) return;
+    if (!activeActivity || validStoredPhoto || activeActivity.id === undefined) return;
+    if (getCachedPlacePhoto(activePhotoQuery, tripDestination) !== undefined) return;
 
     let cancelled = false;
     void resolveAndPersistActivityPhoto(
       activeActivity.id,
-      activeActivity.location || activeActivity.title,
+      activePhotoQuery,
       tripDestination,
       activeActivity.mapsUrl
     ).then((url) => {
@@ -90,13 +98,13 @@ export const ActiveTripHero: React.FC<ActiveTripHeroProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [activeActivity, photoLookupKey, tripDestination]);
+  }, [activeActivity, activePhotoQuery, photoLookupKey, tripDestination, validStoredPhoto]);
 
   if (!activeActivity) return null;
 
-  const cachedPhoto = getCachedPlacePhoto(activeActivity.title, tripDestination);
+  const cachedPhoto = getCachedPlacePhoto(activePhotoQuery, tripDestination);
   const candidatePhoto =
-    activeActivity.photoUrl ||
+    validStoredPhoto ||
     (cachedPhoto !== undefined ? cachedPhoto : resolvedPhotos[photoLookupKey]) ||
     null;
   const heroPhotoUrl = candidatePhoto && candidatePhoto !== failedPhotoUrl ? candidatePhoto : null;

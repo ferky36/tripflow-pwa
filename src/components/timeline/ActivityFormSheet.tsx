@@ -7,6 +7,8 @@ import {
   compressCoverPhotoToDataUrl,
   fetchPlacePhotoUrl,
   getCachedPlacePhoto,
+  isValidDisplayPhotoUrl,
+  pickPhotoQuery,
 } from '../../utils/placePhoto';
 import { BottomSheet } from '../BottomSheet';
 import { AppButton, CurrencyInput, FormField } from '../ui';
@@ -59,10 +61,12 @@ export const ActivityFormSheet: React.FC<ActivityFormSheetProps> = ({
     editingActivity?.estimatedCost ? String(editingActivity.estimatedCost) : ''
   );
   const [notes, setNotes] = useState(editingActivity?.notes ?? '');
-  const [photoUrl, setPhotoUrl] = useState(editingActivity?.photoUrl ?? '');
+  const [photoUrl, setPhotoUrl] = useState(() =>
+    isValidDisplayPhotoUrl(editingActivity?.photoUrl) ? editingActivity?.photoUrl ?? '' : ''
+  );
   const [autoPhotoUrl, setAutoPhotoUrl] = useState<string | null>(() => {
-    if (editingActivity?.photoUrl) return null;
-    const q = (editingActivity?.location || editingActivity?.title || '').trim();
+    if (isValidDisplayPhotoUrl(editingActivity?.photoUrl)) return null;
+    const q = pickPhotoQuery(editingActivity?.title, editingActivity?.location);
     return q ? getCachedPlacePhoto(q, destination) ?? null : null;
   });
   const [fetchingPhoto, setFetchingPhoto] = useState(false);
@@ -379,7 +383,7 @@ export const ActivityFormSheet: React.FC<ActivityFormSheetProps> = ({
                   disabled={fetchingPhoto}
                   onClick={() =>
                     void triggerPhotoLookup(
-                      location.trim() || title.trim() || destination,
+                      pickPhotoQuery(title, location) || destination,
                       mapsUrlInput.trim() || undefined,
                       true
                     )

@@ -33,7 +33,7 @@ import {
   type ExpenseSubmitPayload,
 } from '../components/budget/ExpenseFormSheet';
 import { mapActivityCategoryToExpenseCategory } from '../utils/budgetAnalytics';
-import { resolveAndPersistActivityPhoto } from '../utils/placePhoto';
+import { pickPhotoQuery, resolveAndPersistActivityPhoto } from '../utils/placePhoto';
 
 interface TimelinePageProps {
   trip: Trip;
@@ -269,7 +269,7 @@ export const TimelinePage: React.FC<TimelinePageProps> = ({
     if (savedId !== undefined && !payload.photoUrl) {
       void resolveAndPersistActivityPhoto(
         savedId,
-        payload.location || payload.title,
+        pickPhotoQuery(payload.title, payload.location),
         trip.destination,
         payload.mapsUrl
       );

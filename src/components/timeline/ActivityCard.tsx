@@ -15,6 +15,8 @@ import type { Activity } from '../../types/models';
 import { MOTION_EASE } from '../../motion/presets';
 import {
   getCachedPlacePhoto,
+  isValidDisplayPhotoUrl,
+  pickPhotoQuery,
   resolveAndPersistActivityPhoto,
 } from '../../utils/placePhoto';
 import { IconButton } from '../ui';
@@ -51,13 +53,14 @@ export const ActivityCard: React.FC<ActivityCardProps> = ({
   const { t, lang, formatMoney } = useApp();
   const hasCoords = typeof activity.lat === 'number' && typeof activity.lng === 'number';
   const isCompleted = Boolean(activity.completed);
-  const lookupText = activity.location || activity.title;
+  const lookupText = pickPhotoQuery(activity.title, activity.location);
+  const validStoredPhoto = isValidDisplayPhotoUrl(activity.photoUrl) ? activity.photoUrl : null;
   const cachedPhoto = getCachedPlacePhoto(lookupText, tripDestination);
   const [fetchedPhoto, setFetchedPhoto] = useState<string | null>(null);
   const [imgFailed, setImgFailed] = useState(false);
 
   useEffect(() => {
-    if (activity.photoUrl || activity.id === undefined || cachedPhoto !== undefined) return;
+    if (validStoredPhoto || activity.id === undefined || cachedPhoto !== undefined) return;
     let cancelled = false;
     void resolveAndPersistActivityPhoto(
       activity.id,
@@ -70,10 +73,10 @@ export const ActivityCard: React.FC<ActivityCardProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [activity.id, activity.photoUrl, activity.mapsUrl, lookupText, cachedPhoto, tripDestination]);
+  }, [activity.id, validStoredPhoto, activity.mapsUrl, lookupText, cachedPhoto, tripDestination]);
 
   const resolvedAutoPhoto = cachedPhoto !== undefined ? cachedPhoto : fetchedPhoto;
-  const thumbUrl = !imgFailed ? activity.photoUrl || resolvedAutoPhoto : null;
+  const thumbUrl = !imgFailed ? validStoredPhoto || resolvedAutoPhoto : null;
 
   return (
     <m.div

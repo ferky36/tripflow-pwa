@@ -1,9 +1,54 @@
 import { db } from '../db/database';
 
-const PHOTO_CACHE_KEY = 'tripflow_place_photos_v2';
+const PHOTO_CACHE_KEY = 'tripflow_place_photos_v3';
 const MAX_CACHE_ENTRIES = 150;
 const POSITIVE_TTL_MS = 1000 * 60 * 60 * 24 * 30; // 30 days
 const NEGATIVE_TTL_MS = 1000 * 60 * 60 * 24 * 7; // 7 days
+
+const BAD_STORED_PHOTO_PATTERNS = [
+  '.svg',
+  'locator',
+  'location_map',
+  'peta_',
+  '_peta',
+  'lambang',
+  'logo_',
+  '_logo',
+  'coat_of_arms',
+  'emblem',
+  'flag_of',
+  '_in_indonesia',
+];
+
+/**
+ * Rejects previously cached non-photo assets (SVG emblems, coats of arms, locator maps).
+ */
+export function isValidDisplayPhotoUrl(url?: string | null): boolean {
+  if (!url) return false;
+  if (url.startsWith('data:image/')) return true;
+  if (!url.startsWith('https://')) return false;
+  const lower = url.toLowerCase();
+  if (BAD_STORED_PHOTO_PATTERNS.some((p) => lower.includes(p))) return false;
+  if (
+    (lower.includes('wikimedia.org') || lower.includes('wikipedia.org')) &&
+    !/\.(?:jpe?g|webp)(?:[?#]|$)/i.test(lower)
+  ) {
+    return false;
+  }
+  return true;
+}
+
+/**
+ * Picks the cleanest place name for photo lookup: prefers `title` unless it's a long street address.
+ */
+export function pickPhotoQuery(title?: string, location?: string): string {
+  const cleanTitle = (title ?? '').trim();
+  const cleanLoc = (location ?? '').trim();
+  if (cleanTitle && !/^(?:jl\.?|jalan)\s+/i.test(cleanTitle) && !cleanTitle.includes(',')) {
+    return cleanTitle;
+  }
+  return cleanLoc || cleanTitle;
+}
 
 interface CacheEntry {
   url: string | null;
@@ -116,15 +161,15 @@ export async function resolveAndPersistActivityPhoto(
   mapsUrl?: string
 ): Promise<string | null> {
   const url = await fetchPlacePhotoUrl(query, dest, mapsUrl);
-  if (url) {
-    try {
-      const existing = await db.activities.get(activityId);
-      if (existing && !existing.photoUrl) {
-        await db.activities.update(activityId, { photoUrl: url });
-      }
-    } catch {
-      // ignore if activity was deleted in the meantime
+  try {
+    const existing = await db.activities.get(activityId);
+    if (!existing) return url;
+    const hasGoodExisting = isValidDisplayPhotoUrl(existing.photoUrl);
+    if (!hasGoodExisting) {
+      await db.activities.update(activityId, { photoUrl: url ?? undefined });
     }
+  } catch {
+    // ignore if activity was deleted in the meantime
   }
   return url;
 }
