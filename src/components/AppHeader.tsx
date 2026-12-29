@@ -20,7 +20,7 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
   onOpenShare,
   onOpenSettings,
 }) => {
-  const { t } = useApp();
+  const { t, lang } = useApp();
 
   return (
     <header
@@ -63,7 +63,11 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
             style={{ color: 'var(--text-muted)' }}
           >
             <span className="tabular-nums-strict">
-              {activeTrip?.daysCount ?? 1} {t('days')} • {memberCount || 1} {t('people')}
+              {activeTrip
+                ? `${activeTrip.daysCount} ${t('days')} • ${memberCount || 1} ${t('people')}`
+                : lang === 'id'
+                  ? 'Belum ada trip'
+                  : 'No trips yet'}
             </span>
             <span
               className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[var(--radius-sm)] text-[10px] font-semibold"

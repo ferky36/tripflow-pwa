@@ -73,7 +73,7 @@ projects/tripflow/
 | `documents` | `++id, tripId, category, createdAt` | Vault dokumen/tiket offline (bookingCode, metadata, opsional `fileBlob` binary) |
 
 - **Cascade Delete**: `deleteTripCascade(tripId)` menjalankan transaksi `rw` Dexie untuk menghapus seluruh child records sebelum menghapus trip.
-- **Seed Data**: `ensureSeedData()` membuat contoh trip *"Bali Escape 2026"* secara otomatis saat IndexedDB kosong.
+- **Seed Data**: `seedSampleTrip()` hanya dijalankan secara eksplisit saat pengguna memilih *"Coba contoh trip"* pada onboarding; startup default selalu bersih (kosong atau mengikuti pilihan onboarding).
 
 ---
 

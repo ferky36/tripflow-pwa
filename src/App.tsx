@@ -1,6 +1,6 @@
 import React, { Suspense, lazy, useCallback, useEffect, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { db, ensureSeedData } from './db/database';
+import { db, seedSampleTrip } from './db/database';
 import { AppProvider, useApp } from './context/AppContext';
 import type { SharedTripPayload, TabId } from './types/models';
 import { decodeSharedTripFromHash, importTripPayload } from './utils/shareUtils';
@@ -15,7 +15,8 @@ import { WelcomeOnboarding } from './components/WelcomeOnboarding';
 import { TripSwitcherSheet } from './components/TripSwitcherSheet';
 import { ShareSheet } from './components/ShareSheet';
 import { SettingsSheet } from './components/SettingsSheet';
-import { AppButton, SkeletonLoader } from './components/ui';
+import { AppButton, EmptyState, SkeletonLoader } from './components/ui';
+import { Compass } from 'lucide-react';
 import { TimelinePage } from './pages/TimelinePage';
 import { BudgetPage } from './pages/BudgetPage';
 import { DocsPage } from './pages/DocsPage';
@@ -30,7 +31,15 @@ const AppContent: React.FC = () => {
   const [showSplash, setShowSplash] = useState(true);
   const [showWelcome, setShowWelcome] = useState(() => {
     if (typeof window === 'undefined') return false;
-    if (window.location.hash.startsWith('#trip=')) return false;
+    const h = window.location.hash;
+    if (
+      h.startsWith('#trip=') ||
+      h.startsWith('#t=') ||
+      h.startsWith('#s=') ||
+      /^\/s\/[A-Za-z0-9]{4,16}$/.test(window.location.pathname)
+    ) {
+      return false;
+    }
     return localStorage.getItem(ONBOARDED_KEY) !== '1';
   });
   const [activeTab, setActiveTab] = useState<TabId>('timeline');
@@ -44,32 +53,38 @@ const AppContent: React.FC = () => {
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      const seedId = await ensureSeedData();
+      const firstTrip = await db.trips.orderBy('createdAt').first();
       if (cancelled) return;
       if (activeTripId) {
         const exists = await db.trips.get(activeTripId);
-        if (!exists) setActiveTripId(seedId);
-      } else {
-        setActiveTripId(seedId);
+        if (!exists) setActiveTripId(firstTrip?.id ?? null);
+      } else if (firstTrip?.id) {
+        setActiveTripId(firstTrip.id);
       }
 
-      if (
+      const shortPathMatch = window.location.pathname.match(/^\/s\/([A-Za-z0-9]{4,16})$/);
+      const shareHash =
         window.location.hash.startsWith('#t=') ||
         window.location.hash.startsWith('#trip=') ||
         window.location.hash.startsWith('#s=')
-      ) {
-        const decoded = await decodeSharedTripFromHash(window.location.hash);
+          ? window.location.hash
+          : shortPathMatch
+            ? `#s=${shortPathMatch[1]}`
+            : null;
+
+      if (shareHash) {
+        const decoded = await decodeSharedTripFromHash(shareHash);
         if (cancelled) return;
         if (decoded) {
           setIncomingShare(decoded);
           setShowWelcome(false);
         } else {
           showToast(
-            lang === 'id' ? 'Share link tidak valid atau rusak' : 'Invalid or corrupted share link',
+            lang === 'id' ? 'Share link tidak valid atau sudah kedaluwarsa' : 'Invalid or expired share link',
             'error'
           );
         }
-        window.history.replaceState(null, '', window.location.pathname + window.location.search);
+        window.history.replaceState(null, '', '/');
       }
     })();
     return () => {
@@ -102,9 +117,18 @@ const AppContent: React.FC = () => {
     [setActiveTripId]
   );
 
-  const handleExploreSample = useCallback(() => {
+  const handleExploreSample = useCallback(async () => {
+    const sampleId = await seedSampleTrip();
+    localStorage.setItem(ONBOARDED_KEY, '1');
+    setActiveTripId(sampleId);
+    setShowWelcome(false);
+    setActiveTab('timeline');
+  }, [setActiveTripId]);
+
+  const handleStartEmptyApp = useCallback(() => {
     localStorage.setItem(ONBOARDED_KEY, '1');
     setShowWelcome(false);
+    setActiveTab('timeline');
   }, []);
 
   const handleConfirmImportShare = async () => {
@@ -158,6 +182,7 @@ const AppContent: React.FC = () => {
         <WelcomeOnboarding
           onComplete={handleCompleteWelcome}
           onExploreSample={handleExploreSample}
+          onStartEmpty={handleStartEmptyApp}
         />
       </>
     );
@@ -185,23 +210,57 @@ const AppContent: React.FC = () => {
           onOpenSettings={() => setSettingsSheetOpen(true)}
         />
 
-        {isMapTab ? (
+        {!activeTrip ? (
+          <main
+            className="flex-1 flex flex-col items-center justify-center px-5"
+            style={{ paddingBottom: `calc(88px + ${SAFE_AREA_BOTTOM})` }}
+          >
+            <EmptyState
+              className="w-full"
+              icon={<Compass className="w-8 h-8" />}
+              title={lang === 'id' ? 'Belum ada perjalanan' : 'No trips yet'}
+              description={
+                lang === 'id'
+                  ? 'Buat rencana liburan pertamamu secara otomatis, mulai dari nol, atau impor link trip dari teman.'
+                  : 'Create your first itinerary automatically, start from scratch, or import a shared trip link.'
+              }
+              actionLabel={lang === 'id' ? 'Susun Rencana Baru' : 'Plan a New Trip'}
+              onAction={() => setAutoPlanOpen(true)}
+            />
+            <div className="flex items-center gap-2.5 mt-3 w-full">
+              <AppButton
+                variant="secondary"
+                size="sm"
+                className="flex-1"
+                onClick={() => setTripsSheetOpen(true)}
+              >
+                {lang === 'id' ? 'Buat Trip Kosong' : 'Create Blank Trip'}
+              </AppButton>
+              <AppButton
+                variant="secondary"
+                size="sm"
+                className="flex-1"
+                onClick={() => setShareSheetOpen(true)}
+              >
+                {lang === 'id' ? 'Impor Link Trip' : 'Import Trip Link'}
+              </AppButton>
+            </div>
+          </main>
+        ) : isMapTab ? (
           <main
             key={refreshTick}
             className="flex-1 min-h-0 min-w-0 flex flex-col overflow-hidden"
             style={{ paddingBottom: `calc(68px + ${SAFE_AREA_BOTTOM})` }}
           >
-            {activeTrip && (
-              <Suspense
-                fallback={
-                  <div className="px-4 pt-3.5">
-                    <SkeletonLoader variant="card" count={2} />
-                  </div>
-                }
-              >
-                <MapPage trip={activeTrip} onNavigateTab={handleNavigateTab} />
-              </Suspense>
-            )}
+            <Suspense
+              fallback={
+                <div className="px-4 pt-3.5">
+                  <SkeletonLoader variant="card" count={2} />
+                </div>
+              }
+            >
+              <MapPage trip={activeTrip} onNavigateTab={handleNavigateTab} />
+            </Suspense>
           </main>
         ) : (
           <PullToRefresh
@@ -215,11 +274,11 @@ const AppContent: React.FC = () => {
               className="flex-1 min-w-0"
               style={{ paddingBottom: `calc(88px + ${SAFE_AREA_BOTTOM})` }}
             >
-              {activeTrip && activeTab === 'timeline' && (
+              {activeTab === 'timeline' && (
                 <TimelinePage trip={activeTrip} onNavigateTab={handleNavigateTab} />
               )}
-              {activeTrip && activeTab === 'budget' && <BudgetPage trip={activeTrip} />}
-              {activeTrip && activeTab === 'docs' && <DocsPage trip={activeTrip} />}
+              {activeTab === 'budget' && <BudgetPage trip={activeTrip} />}
+              {activeTab === 'docs' && <DocsPage trip={activeTrip} />}
             </main>
           </PullToRefresh>
         )}

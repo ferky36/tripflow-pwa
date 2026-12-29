@@ -330,7 +330,8 @@ export function isShortShareLinkInput(input: string): boolean {
   const trimmed = input.trim();
   return (
     /#s=[A-Za-z0-9]{4,16}/.test(trimmed) ||
-    /(?:https?:\/\/)?(?:da\.gd|is\.gd|v\.gd|(?:www\.)?tinyurl\.com)\/[A-Za-z0-9_-]+/i.test(trimmed)
+    /(?:^|[\s/])\/s\/[A-Za-z0-9]{4,16}(?:[\s/?#]|$)/.test(trimmed) ||
+    /https?:\/\/[^\s/]+\/s\/[A-Za-z0-9]{4,16}\b/i.test(trimmed)
   );
 }
 
@@ -392,27 +393,10 @@ export async function decodeSharedTripFromInput(input: string): Promise<SharedTr
     return decodeSharedTripFromHash(`#${directMatch[1]}=${directMatch[2]}`);
   }
 
-  // External shortener link (da.gd / is.gd / v.gd / tinyurl.com) -> unwrap via /api/shorten?resolve=
-  const shortMatch = trimmed.match(
-    /(?:https?:\/\/)?(?:da\.gd|is\.gd|v\.gd|(?:www\.)?tinyurl\.com)\/[A-Za-z0-9_-]+/i
-  );
-  if (shortMatch) {
-    const normalizedShort = shortMatch[0].startsWith('http')
-      ? shortMatch[0]
-      : `https://${shortMatch[0]}`;
-    try {
-      const res = await fetch(`/api/shorten?resolve=${encodeURIComponent(normalizedShort)}`);
-      if (!res.ok) return null;
-      const data = (await res.json()) as { resolvedUrl?: string };
-      if (data.resolvedUrl) {
-        const inner = data.resolvedUrl.match(/#(t|trip|s)=([^\s]+)/);
-        if (inner) {
-          return decodeSharedTripFromHash(`#${inner[1]}=${inner[2]}`);
-        }
-      }
-    } catch {
-      return null;
-    }
+  // Self-hosted short share path (https://<domain>/s/<id> or /s/<id>)
+  const shortPathMatch = trimmed.match(/(?:https?:\/\/[^\s/]+)?\/s\/([A-Za-z0-9]{4,16})(?=[\s/?#.,!)]|$)/i);
+  if (shortPathMatch?.[1]) {
+    return decodeSharedTripFromHash(`#s=${shortPathMatch[1]}`);
   }
 
   return decodeSharedTripFromHash(trimmed);

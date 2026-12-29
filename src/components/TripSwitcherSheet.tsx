@@ -98,14 +98,6 @@ export const TripSwitcherSheet: React.FC<TripSwitcherSheetProps> = ({ open, onCl
 
   const handleConfirmDelete = async () => {
     if (!pendingDelete?.id) return;
-    if (trips.length <= 1) {
-      showToast(
-        lang === 'id' ? 'Minimal harus ada 1 trip tersisa' : 'At least 1 trip must remain',
-        'warning'
-      );
-      setPendingDelete(null);
-      return;
-    }
 
     setDeleting(true);
     try {
@@ -114,7 +106,7 @@ export const TripSwitcherSheet: React.FC<TripSwitcherSheetProps> = ({ open, onCl
       await deleteTripCascade(deletedId);
       if (activeTripId === deletedId) {
         const next = trips.find((tr) => tr.id !== deletedId);
-        if (next?.id) setActiveTripId(next.id);
+        setActiveTripId(next?.id ?? null);
       }
       showToast(
         lang === 'id' ? `Trip "${deletedName}" dihapus` : `Trip "${deletedName}" deleted`,
@@ -164,6 +156,13 @@ export const TripSwitcherSheet: React.FC<TripSwitcherSheetProps> = ({ open, onCl
           />
         ) : (
           <div className="space-y-2.5 pt-1">
+            {trips.length === 0 && (
+              <p className="text-xs text-center py-6" style={{ color: 'var(--text-muted)' }}>
+                {lang === 'id'
+                  ? 'Belum ada trip tersimpan. Buat trip baru di bawah.'
+                  : 'No trips saved yet. Create a new trip below.'}
+              </p>
+            )}
             {trips.map((trip) => {
               const isActive = trip.id === activeTripId;
               return (
@@ -221,7 +220,7 @@ export const TripSwitcherSheet: React.FC<TripSwitcherSheetProps> = ({ open, onCl
                     >
                       <Pencil className="w-3.5 h-3.5" />
                     </IconButton>
-                    {trips.length > 1 && trip.id && (
+                    {trip.id && (
                       <IconButton
                         size="sm"
                         variant="danger"

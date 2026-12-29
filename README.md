@@ -36,7 +36,9 @@ npm run preview  # Preview production build lokal
 
 ## 2. Panduan Deploy (Cloudflare Pages + Pages Functions)
 
-Aplikasi dilengkapi Cloudflare Pages Function [`functions/api/resolve-maps.ts`](functions/api/resolve-maps.ts) yang otomatis aktif pada rute `/api/resolve-maps` saat di-deploy ke **Cloudflare Pages** (`*.pages.dev`).
+Aplikasi dilengkapi Cloudflare Pages Functions yang otomatis aktif saat di-deploy ke **Cloudflare Pages** (`*.pages.dev`):
+- [`functions/api/resolve-maps.ts`](functions/api/resolve-maps.ts) (`/api/resolve-maps`) — mengekstrak koordinat link pendek `maps.app.goo.gl`.
+- [`functions/api/shorten.ts`](functions/api/shorten.ts) (`/api/shorten`) & [`functions/s/[id].ts`](functions/s/%5Bid%5D.ts) (`/s/:id`) — link shortener mandiri berbasis **Cloudflare KV (`TRIP_SHARES`)** dengan TTL 30 hari (otomatis fallback ke link kompak `#t=...` bila KV belum di-bind atau offline).
 
 ### Metode A — Dashboard Git CI/CD (Cloudflare Pages — Direkomendasikan)
 1. Buka **Cloudflare Dashboard → Workers & Pages → Create → pilih tab Pages → Import an existing Git repository** *(atau akses langsung `https://dash.cloudflare.com/?to=/:account/pages/new/provider/github`)*.
@@ -48,7 +50,13 @@ Aplikasi dilengkapi Cloudflare Pages Function [`functions/api/resolve-maps.ts`](
    - **Build command:** `npm run build`
    - **Build output directory:** `dist`
    - **Environment variables:** *(kosong — tidak diperlukan)*
-3. Klik **Save and Deploy**. Setiap `git push` ke `main` akan otomatis men-trigger build baru.
+3. **Aktifkan Link Shortener Mandiri (Cloudflare KV — Gratis):**
+   - Buka **Cloudflare Dashboard → Storage & Databases → KV → Create a namespace** dengan nama `TRIP_SHARES`.
+   - Buka project Pages TripFlow → **Settings → Bindings → Add → KV namespace**:
+     - **Variable name:** `TRIP_SHARES` *(harus persis huruf besar)*
+     - **KV namespace:** pilih `TRIP_SHARES` (pasang di *Production* & *Preview*)
+   - Lakukan **Retry deployment** (atau push commit baru) agar binding KV aktif. Setelah itu link share otomatis menjadi `https://<domain-anda>/s/<7-karakter>`.
+4. Klik **Save and Deploy**. Setiap `git push` ke `main` akan otomatis men-trigger build baru.
 
 ### Metode B — Direct Terminal CLI (Cloudflare Pages)
 ```bash

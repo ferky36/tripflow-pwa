@@ -31,7 +31,11 @@ export class TripFlowDatabase extends Dexie {
 
 export const db = new TripFlowDatabase();
 
-export async function ensureSeedData(): Promise<number> {
+/**
+ * Explicitly seeds a sample "Bali Escape 2026" trip ONLY when the user opts in
+ * (e.g., tapping "Try sample trip" during onboarding). Never auto-called on startup.
+ */
+export async function seedSampleTrip(): Promise<number> {
   const existing = await db.trips.orderBy('createdAt').first();
   if (existing?.id) return existing.id;
 

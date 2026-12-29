@@ -194,13 +194,20 @@ function mapsResolverDevPlugin(): Plugin {
       });
 
       const localShortStore = new Map<string, string>();
-      const allowedShortenerHosts = new Set([
-        'da.gd',
-        'is.gd',
-        'v.gd',
-        'tinyurl.com',
-        'www.tinyurl.com',
-      ]);
+      const shortIdChars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
+      const generateDevShortId = (len = 7) =>
+        Array.from({ length: len }, () => shortIdChars[Math.floor(Math.random() * shortIdChars.length)]).join('');
+
+      server.middlewares.use('/s/', (req, res, next) => {
+        const id = (req.url ?? '').replace(/^\/+/, '').split(/[?#]/)[0];
+        if (/^[A-Za-z0-9]{4,16}$/.test(id)) {
+          res.statusCode = 302;
+          res.setHeader('Location', `/#s=${encodeURIComponent(id)}`);
+          res.end();
+          return;
+        }
+        next();
+      });
 
       server.middlewares.use('/api/shorten', async (req, res) => {
         res.setHeader('Content-Type', 'application/json');
@@ -222,84 +229,29 @@ function mapsResolverDevPlugin(): Plugin {
               return;
             }
 
-            // Ad-free shortener chain (da.gd -> is.gd -> v.gd); fallback to local #s= store in dev
-            const encoded = encodeURIComponent(target.toString());
-            const providers = [
-              { url: `https://da.gd/s?url=${encoded}`, prefix: 'https://da.gd/' },
-              { url: `https://is.gd/create.php?format=simple&url=${encoded}`, prefix: 'https://is.gd/' },
-              { url: `https://v.gd/create.php?format=simple&url=${encoded}`, prefix: 'https://v.gd/' },
-            ];
-            let shortUrl: string | null = null;
-            for (const provider of providers) {
-              try {
-                const r = await fetch(provider.url, { headers: { Accept: 'text/plain' } });
-                if (r.ok) {
-                  const txt = (await r.text()).trim();
-                  if (txt.startsWith(provider.prefix)) {
-                    shortUrl = txt;
-                    break;
-                  }
-                }
-              } catch {
-                // try next
-              }
-            }
-            if (!shortUrl) {
-              const id = Math.random().toString(36).slice(2, 9);
-              localShortStore.set(id, target.hash);
-              shortUrl = `${target.origin}${target.pathname}#s=${id}`;
-            }
+            const id = generateDevShortId(7);
+            localShortStore.set(id, target.hash);
+            const shortUrl = `${target.origin}/s/${id}`;
             res.statusCode = 200;
-            res.end(JSON.stringify({ shortUrl }));
+            res.end(JSON.stringify({ shortUrl, id, provider: 'kv-dev' }));
             return;
           }
 
           const parsedReq = new URL(req.url ?? '', 'http://localhost');
-          const id = parsedReq.searchParams.get('id')?.trim();
-          if (id) {
-            const hash = localShortStore.get(id);
-            if (!hash) {
-              res.statusCode = 404;
-              res.end(JSON.stringify({ error: 'Short link not found' }));
-              return;
-            }
-            res.statusCode = 200;
-            res.end(JSON.stringify({ hash }));
-            return;
-          }
-
-          const rawResolve = parsedReq.searchParams.get('resolve')?.trim() ?? '';
-          const target = new URL(rawResolve);
-          if (!allowedShortenerHosts.has(target.hostname.toLowerCase())) {
+          const id = parsedReq.searchParams.get('id')?.trim() ?? '';
+          if (!/^[A-Za-z0-9]{4,16}$/.test(id)) {
             res.statusCode = 400;
-            res.end(JSON.stringify({ error: 'Unsupported short link host' }));
+            res.end(JSON.stringify({ error: 'Invalid short link ID' }));
             return;
           }
-          let currentUrl = target.toString();
-          for (let hop = 0; hop < 4; hop++) {
-            const upstream = await fetch(currentUrl, {
-              method: 'GET',
-              redirect: 'manual',
-              headers: {
-                'User-Agent':
-                  'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1',
-                Accept: 'text/html,application/xhtml+xml,*/*;q=0.8',
-              },
-            });
-            const loc = upstream.headers.get('location') || upstream.headers.get('x-lighttpd-longurl');
-            if (!loc) break;
-            const nextUrl = new URL(loc, currentUrl).toString();
-            if (nextUrl.includes('#t=') || nextUrl.includes('#trip=') || nextUrl.includes('#s=')) {
-              res.statusCode = 200;
-              res.end(JSON.stringify({ resolvedUrl: nextUrl }));
-              return;
-            }
-            const nextHost = new URL(nextUrl).hostname.toLowerCase();
-            if (!allowedShortenerHosts.has(nextHost)) break;
-            currentUrl = nextUrl;
+          const hash = localShortStore.get(id);
+          if (!hash) {
+            res.statusCode = 404;
+            res.end(JSON.stringify({ error: 'Short link expired or not found' }));
+            return;
           }
-          res.statusCode = 404;
-          res.end(JSON.stringify({ error: 'Not a valid TripFlow short link' }));
+          res.statusCode = 200;
+          res.end(JSON.stringify({ hash }));
         } catch {
           res.statusCode = 502;
           res.end(JSON.stringify({ error: 'Shortener error' }));
@@ -350,7 +302,7 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'],
-        navigateFallbackDenylist: [/^\/api\//],
+        navigateFallbackDenylist: [/^\/api\//, /^\/s\//],
         runtimeCaching: [
           {
             urlPattern: /^https:\/\/([a-c]\.)?tile\.openstreetmap\.org\/.*/i,

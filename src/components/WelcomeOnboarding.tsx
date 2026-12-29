@@ -80,12 +80,14 @@ function scrollChipToCenter(el: HTMLElement | null) {
 
 interface WelcomeOnboardingProps {
   onComplete: (tripId?: number) => void;
-  onExploreSample: () => void;
+  onExploreSample: () => void | Promise<void>;
+  onStartEmpty: () => void;
 }
 
 export const WelcomeOnboarding: React.FC<WelcomeOnboardingProps> = ({
   onComplete,
   onExploreSample,
+  onStartEmpty,
 }) => {
   const { t, lang, setLang, showToast } = useApp();
   const [step, setStep] = useState<1 | 2 | 'processing'>(1);
@@ -97,7 +99,8 @@ export const WelcomeOnboarding: React.FC<WelcomeOnboardingProps> = ({
   const [submitting, setSubmitting] = useState<'auto' | 'blank' | null>(null);
 
   const greeting = useMemo(() => getTimeGreeting(lang), [lang]);
-  const destClean = destination.trim() || 'Bali';
+  const typedDest = destination.trim();
+  const destClean = typedDest || (lang === 'id' ? 'Liburan Baru' : 'New Trip');
 
   const handleAutoPlan = async () => {
     setSubmitting('auto');
@@ -254,7 +257,7 @@ export const WelcomeOnboarding: React.FC<WelcomeOnboardingProps> = ({
                 transition={{ duration: 0.22, ease: MOTION_EASE.standard }}
                 className="space-y-5"
               >
-                <WelcomeMotionGraphic destinationLabel={destination.trim() || 'Bali'} />
+                <WelcomeMotionGraphic destinationLabel={typedDest || undefined} />
 
                 {/* Warm Greeting */}
                 <div className="space-y-1.5">
@@ -358,16 +361,33 @@ export const WelcomeOnboarding: React.FC<WelcomeOnboardingProps> = ({
                       setStep(2);
                     }}
                   >
-                    {lang === 'id' ? `Lanjut ke ${destClean}` : `Continue to ${destClean}`}
+                    {typedDest
+                      ? lang === 'id'
+                        ? `Lanjut ke ${typedDest}`
+                        : `Continue to ${typedDest}`
+                      : lang === 'id'
+                        ? 'Lanjut'
+                        : 'Continue'}
                   </AppButton>
-                  <button
-                    type="button"
-                    onClick={onExploreSample}
-                    className="w-full py-2 text-xs font-semibold cursor-pointer transition-opacity hover:opacity-80"
-                    style={{ color: 'var(--text-muted)' }}
-                  >
-                    {t('welcomeTrySample')}
-                  </button>
+                  <div className="flex items-center justify-center gap-4 pt-1">
+                    <button
+                      type="button"
+                      onClick={onStartEmpty}
+                      className="py-1.5 text-xs font-semibold cursor-pointer transition-opacity hover:opacity-80"
+                      style={{ color: 'var(--text-secondary)' }}
+                    >
+                      {lang === 'id' ? 'Mulai kosongan dulu' : 'Start empty'}
+                    </button>
+                    <span className="text-xs opacity-40" aria-hidden="true">•</span>
+                    <button
+                      type="button"
+                      onClick={() => void onExploreSample()}
+                      className="py-1.5 text-xs font-semibold cursor-pointer transition-opacity hover:opacity-80"
+                      style={{ color: 'var(--text-muted)' }}
+                    >
+                      {t('welcomeTrySample')}
+                    </button>
+                  </div>
                 </div>
               </m.div>
             ) : (

@@ -1,10 +1,11 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import LZString from 'lz-string';
 import type { SharedTripPayload } from '../types/models';
 import {
   decodeSharedTripFromHash,
   decodeSharedTripFromInput,
   encodeCompactShareHash,
+  isShortShareLinkInput,
 } from './shareUtils';
 
 const SAMPLE_PAYLOAD: SharedTripPayload = {
@@ -98,5 +99,32 @@ describe('shareUtils compact v2 encoding', () => {
     const decoded = await decodeSharedTripFromInput(waMessage);
     expect(decoded?.trip.name).toBe('Liburan Garut 2026');
     expect(decoded?.activities[0]?.mapsUrl).toBe('https://maps.app.goo.gl/PbaqktJHftRC9uLW9');
+  });
+
+  describe('self-hosted KV short link (/s/:id and #s=:id)', () => {
+    afterEach(() => {
+      vi.unstubAllGlobals();
+    });
+
+    it('detects /s/<id> and #s=<id> short links', () => {
+      expect(isShortShareLinkInput('https://tripflow-id.pages.dev/s/Ab3x9Kp')).toBe(true);
+      expect(isShortShareLinkInput('https://tripflow-id.pages.dev/#s=Ab3x9Kp')).toBe(true);
+      expect(isShortShareLinkInput('https://tripflow-id.pages.dev/#t=abc')).toBe(false);
+    });
+
+    it('decodes /s/<id> pasted inside WhatsApp text via /api/shorten?id=', async () => {
+      const hash = await encodeCompactShareHash(SAMPLE_PAYLOAD);
+      const fetchMock = vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({ hash }),
+      });
+      vi.stubGlobal('fetch', fetchMock);
+
+      const waMessage = 'Nih link trip kita https://tripflow-id.pages.dev/s/Ab3x9Kp ya!';
+      const decoded = await decodeSharedTripFromInput(waMessage);
+
+      expect(fetchMock).toHaveBeenCalledWith('/api/shorten?id=Ab3x9Kp');
+      expect(decoded?.trip.name).toBe('Liburan Garut 2026');
+    });
   });
 });

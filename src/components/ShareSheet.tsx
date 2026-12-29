@@ -32,6 +32,7 @@ interface ShareSheetProps {
 export const ShareSheet: React.FC<ShareSheetProps> = ({ open, onClose, trip }) => {
   const { t, showToast, setActiveTripId, lang } = useApp();
   const [mode, setMode] = useState<'send' | 'receive'>('send');
+  const activeMode: 'send' | 'receive' = trip ? mode : 'receive';
   const [linkInput, setLinkInput] = useState('');
   const [decodedPreview, setDecodedPreview] = useState<SharedTripPayload | null>(null);
   const [decodingLink, setDecodingLink] = useState(false);
@@ -210,7 +211,7 @@ export const ShareSheet: React.FC<ShareSheetProps> = ({ open, onClose, trip }) =
     <BottomSheet open={open} onClose={onClose} title={t('shareTitle')}>
       <div className="space-y-4 pt-1">
         <SegmentedControl
-          value={mode}
+          value={activeMode}
           onChange={setMode}
           options={[
             { value: 'send', label: t('shareTabSend') },
@@ -218,7 +219,7 @@ export const ShareSheet: React.FC<ShareSheetProps> = ({ open, onClose, trip }) =
           ]}
         />
 
-        {mode === 'send' ? (
+        {activeMode === 'send' ? (
           <div className="space-y-3">
             <p className="text-xs leading-relaxed" style={{ color: 'var(--text-muted)' }}>
               {t('shareSendGuide')}
