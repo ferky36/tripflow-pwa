@@ -100,16 +100,20 @@ async function searchWithGeminiMaps(
   dest: string,
   apiKey: string
 ): Promise<PlaceCandidate[]> {
-  const searchTerm = dest && !query.toLowerCase().includes(dest.toLowerCase())
-    ? `${query}, ${dest}`
-    : query;
+  const destHint =
+    dest && !query.toLowerCase().includes(dest.toLowerCase())
+      ? `Context: user is planning a trip to "${dest}". ONLY use "${dest}" as a hint if "${query}" is generic/ambiguous and does NOT mention another city, district, airport, or station. If "${query}" specifies or refers to another city/area (e.g. departure point like Depok, Jakarta, Bandung, airport, or home address), NEVER force it into "${dest}" — return its true real-world location.`
+      : '';
 
   const prompt = [
-    `Find up to 3 real places matching: "${searchTerm}".`,
+    `Find up to 3 real places matching: "${query}".`,
+    destHint,
     'Provide the exact official place name, street/district/city address, and accurate latitude/longitude coordinates.',
     'Return ONLY a valid JSON array (no markdown, no explanation) with objects:',
-    '[{"name":"Exact Place Name","address":"Short street/district/city address","lat":-6.6543,"lng":106.8901}]',
-  ].join('\n');
+    '[{"name":"Exact Place Name","address":"Short street/district/city address","lat":-6.4025,"lng":106.7942}]',
+  ]
+    .filter(Boolean)
+    .join('\n');
 
   const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${encodeURIComponent(apiKey)}`;
 
@@ -271,18 +275,22 @@ async function queryPhotonRaw(term: string, fallbackDest: string): Promise<Place
 }
 
 async function searchWithNominatim(query: string, dest: string): Promise<PlaceCandidate[]> {
-  const hasDestContext = Boolean(dest && !query.toLowerCase().includes(dest.toLowerCase()));
-  if (hasDestContext) {
-    const scoped = await queryNominatimRaw(`${query}, ${dest}`, dest);
-    if (scoped.length > 0) return scoped;
-  }
-
-  // Retry without destination suffix (Nominatim fails if dest is an area nickname like "Puncak")
+  // Always search the exact user query first so departure cities (e.g. Depok on a Garut trip)
+  // are never forcibly dragged into the trip destination.
   const direct = await queryNominatimRaw(query, dest);
   if (direct.length > 0) return direct;
 
-  // Fuzzy OSM fallback via Photon (better for Indonesian cafes/POIs)
-  return queryPhotonRaw(query, dest);
+  // Fuzzy OSM fallback via Photon on exact query
+  const photonDirect = await queryPhotonRaw(query, dest);
+  if (photonDirect.length > 0) return photonDirect;
+
+  // Only append destination as a last resort for ambiguous local keywords
+  const hasDestContext = Boolean(dest && !query.toLowerCase().includes(dest.toLowerCase()));
+  if (hasDestContext && !query.includes(',')) {
+    return queryNominatimRaw(`${query}, ${dest}`, dest);
+  }
+
+  return [];
 }
 
 export async function onRequestGet(context: {

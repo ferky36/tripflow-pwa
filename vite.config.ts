@@ -313,13 +313,18 @@ function mapsResolverDevPlugin(geminiApiKey?: string, groqApiKey?: string): Plug
           // Tier 1: Gemini 3.5 Flash Lite (with Google Maps Grounding, auto-fallback to Free Tier without tools)
           if (geminiApiKey) {
             try {
-              const searchTerm = hasDest ? `${query}, ${dest}` : query;
+              const destHint = hasDest
+                ? `Context: user is planning a trip to "${dest}". ONLY use "${dest}" as a hint if "${query}" is generic/ambiguous and does NOT mention another city, district, airport, or station. If "${query}" specifies or refers to another city/area (e.g. departure point like Depok, Jakarta, Bandung, airport, or home address), NEVER force it into "${dest}" — return its true real-world location.`
+                : '';
               const prompt = [
-                `Find up to 3 real places matching: "${searchTerm}".`,
+                `Find up to 3 real places matching: "${query}".`,
+                destHint,
                 'Provide the exact official place name, street/district/city address, and accurate latitude/longitude coordinates.',
                 'Return ONLY a valid JSON array (no markdown, no explanation) with objects:',
-                '[{"name":"Exact Place Name","address":"Short street/district/city address","lat":-6.6543,"lng":106.8901}]',
-              ].join('\n');
+                '[{"name":"Exact Place Name","address":"Short street/district/city address","lat":-6.4025,"lng":106.7942}]',
+              ]
+                .filter(Boolean)
+                .join('\n');
               const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${encodeURIComponent(geminiApiKey)}`;
               let gRes = await fetch(endpoint, {
                 method: 'POST',
@@ -405,9 +410,11 @@ function mapsResolverDevPlugin(geminiApiKey?: string, groqApiKey?: string): Plug
           }
 
           if (places.length === 0) {
-            places = hasDest ? await queryNominatim(`${query}, ${dest}`) : [];
-            if (places.length === 0) places = await queryNominatim(query);
+            places = await queryNominatim(query);
             if (places.length === 0) places = await queryPhoton(query);
+            if (places.length === 0 && hasDest && !query.includes(',')) {
+              places = await queryNominatim(`${query}, ${dest}`);
+            }
             if (places.length > 0) provider = 'osm';
           }
 

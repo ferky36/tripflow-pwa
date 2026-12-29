@@ -313,10 +313,10 @@ export async function onRequestGet(context: {
     const candidates = Array.from(
       new Set(
         [
+          cleanPlace,
           dest && !cleanPlace.toLowerCase().includes(dest.toLowerCase())
             ? `${cleanPlace} ${dest}`
             : cleanPlace,
-          cleanPlace,
         ].filter((s) => s && s.length >= 2)
       )
     );

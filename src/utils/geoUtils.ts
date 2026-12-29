@@ -137,7 +137,10 @@ export async function resolveGoogleMapsShortUrl(
     // Fallback: if Google returned a place name (from redirected URL) without coords, geocode it
     if (data.placeName) {
       try {
-        const candidates = await searchPlacesOnline(data.placeName, nearCity);
+        // If Google Maps already returned a full address (contains comma), geocode without
+        // forcing the trip destination bias so departure points (e.g. Depok on a Garut trip) stay accurate.
+        const useBias = data.placeName.includes(',') ? undefined : nearCity;
+        const candidates = await searchPlacesOnline(data.placeName, useBias);
         if (candidates[0]) {
           return {
             lat: candidates[0].lat,
