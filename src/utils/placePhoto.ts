@@ -1,23 +1,32 @@
-const PHOTO_CACHE_KEY = 'tripflow_place_photos_v1';
-const MAX_CACHE_ENTRIES = 120;
+import { db } from '../db/database';
+
+const PHOTO_CACHE_KEY = 'tripflow_place_photos_v2';
+const MAX_CACHE_ENTRIES = 150;
+const POSITIVE_TTL_MS = 1000 * 60 * 60 * 24 * 30; // 30 days
+const NEGATIVE_TTL_MS = 1000 * 60 * 60 * 24 * 7; // 7 days
+
+interface CacheEntry {
+  url: string | null;
+  ts: number;
+}
 
 const inflight = new Map<string, Promise<string | null>>();
-let memoryCache: Record<string, string | null> | null = null;
+let memoryCache: Record<string, CacheEntry> | null = null;
 
-function readCache(): Record<string, string | null> {
+function readCache(): Record<string, CacheEntry> {
   if (memoryCache) return memoryCache;
   try {
     const raw = localStorage.getItem(PHOTO_CACHE_KEY);
-    memoryCache = raw ? (JSON.parse(raw) as Record<string, string | null>) : {};
+    memoryCache = raw ? (JSON.parse(raw) as Record<string, CacheEntry>) : {};
   } catch {
     memoryCache = {};
   }
   return memoryCache;
 }
 
-function writeCache(key: string, value: string | null) {
+function writeCache(key: string, url: string | null) {
   const map = readCache();
-  map[key] = value;
+  map[key] = { url, ts: Date.now() };
   const keys = Object.keys(map);
   if (keys.length > MAX_CACHE_ENTRIES) {
     delete map[keys[0]];
@@ -29,36 +38,45 @@ function writeCache(key: string, value: string | null) {
   }
 }
 
+function isEntryFresh(entry: CacheEntry): boolean {
+  const ttl = entry.url ? POSITIVE_TTL_MS : NEGATIVE_TTL_MS;
+  return Date.now() - entry.ts < ttl;
+}
+
 export function getCachedPlacePhoto(query: string, dest?: string): string | null | undefined {
   const key = `${query.trim().toLowerCase()}|${(dest ?? '').trim().toLowerCase()}`;
-  const map = readCache();
-  return Object.prototype.hasOwnProperty.call(map, key) ? map[key] : undefined;
+  const entry = readCache()[key];
+  if (!entry || !isEntryFresh(entry)) return undefined;
+  return entry.url;
 }
 
 /**
  * Fetches a representative destination photo via /api/place-photo
- * (Google Maps og:image -> Wikipedia -> Wikimedia Commons) with localStorage caching
- * and inflight request deduplication.
+ * with TTL localStorage caching and inflight deduplication.
+ * Set `forceRefresh = true` only for explicit user-triggered refresh.
  */
 export async function fetchPlacePhotoUrl(
   query: string,
   dest?: string,
-  mapsUrl?: string
+  mapsUrl?: string,
+  forceRefresh = false
 ): Promise<string | null> {
   const cleanQ = query.trim();
   const cleanDest = (dest ?? '').trim();
   if (cleanQ.length < 2 && !mapsUrl) return null;
 
   const key = `${cleanQ.toLowerCase()}|${cleanDest.toLowerCase()}`;
-  const cached = getCachedPlacePhoto(cleanQ, cleanDest);
-  if (cached !== undefined) return cached;
+  if (!forceRefresh) {
+    const cached = getCachedPlacePhoto(cleanQ, cleanDest);
+    if (cached !== undefined) return cached;
+  }
 
   if (typeof navigator !== 'undefined' && navigator.onLine === false) {
     return null;
   }
 
   const existing = inflight.get(key);
-  if (existing) return existing;
+  if (existing && !forceRefresh) return existing;
 
   const reqPromise = (async () => {
     try {
@@ -70,9 +88,10 @@ export async function fetchPlacePhotoUrl(
       const res = await fetch(`/api/place-photo?${params.toString()}`);
       if (!res.ok) return null;
       const data = (await res.json()) as { photoUrl?: string | null };
-      const url = typeof data.photoUrl === 'string' && data.photoUrl.startsWith('https://')
-        ? data.photoUrl
-        : null;
+      const url =
+        typeof data.photoUrl === 'string' && data.photoUrl.startsWith('https://')
+          ? data.photoUrl
+          : null;
       writeCache(key, url);
       return url;
     } catch {
@@ -84,6 +103,30 @@ export async function fetchPlacePhotoUrl(
 
   inflight.set(key, reqPromise);
   return reqPromise;
+}
+
+/**
+ * Event-driven background photo backfill: fetches once and persists permanently
+ * into Dexie `activities.photoUrl` so future renders make 0 API requests.
+ */
+export async function resolveAndPersistActivityPhoto(
+  activityId: number,
+  query: string,
+  dest?: string,
+  mapsUrl?: string
+): Promise<string | null> {
+  const url = await fetchPlacePhotoUrl(query, dest, mapsUrl);
+  if (url) {
+    try {
+      const existing = await db.activities.get(activityId);
+      if (existing && !existing.photoUrl) {
+        await db.activities.update(activityId, { photoUrl: url });
+      }
+    } catch {
+      // ignore if activity was deleted in the meantime
+    }
+  }
+  return url;
 }
 
 /**
@@ -100,9 +143,8 @@ export async function compressCoverPhotoToDataUrl(file: File): Promise<string> {
       el.src = objUrl;
     });
     const maxDim = 640;
-    const scale = Math.max(img.width, img.height) > maxDim
-      ? maxDim / Math.max(img.width, img.height)
-      : 1;
+    const scale =
+      Math.max(img.width, img.height) > maxDim ? maxDim / Math.max(img.width, img.height) : 1;
     const w = Math.max(1, Math.round(img.width * scale));
     const h = Math.max(1, Math.round(img.height * scale));
     const canvas = document.createElement('canvas');

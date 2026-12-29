@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Camera, Loader2, Trash2, X } from 'lucide-react';
+import { Camera, Loader2, RefreshCw, Trash2, X } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import type { Activity, ActivityCategory } from '../../types/models';
 import { parseGoogleMapsInput, resolveGoogleMapsShortUrl } from '../../utils/geoUtils';
@@ -60,7 +60,11 @@ export const ActivityFormSheet: React.FC<ActivityFormSheetProps> = ({
   );
   const [notes, setNotes] = useState(editingActivity?.notes ?? '');
   const [photoUrl, setPhotoUrl] = useState(editingActivity?.photoUrl ?? '');
-  const [autoPhotoUrl, setAutoPhotoUrl] = useState<string | null>(null);
+  const [autoPhotoUrl, setAutoPhotoUrl] = useState<string | null>(() => {
+    if (editingActivity?.photoUrl) return null;
+    const q = (editingActivity?.location || editingActivity?.title || '').trim();
+    return q ? getCachedPlacePhoto(q, destination) ?? null : null;
+  });
   const [fetchingPhoto, setFetchingPhoto] = useState(false);
   const [heroImgFailed, setHeroImgFailed] = useState(false);
   const [resolvingLink, setResolvingLink] = useState(false);
@@ -69,38 +73,37 @@ export const ActivityFormSheet: React.FC<ActivityFormSheetProps> = ({
   const resolveSeqRef = useRef(0);
   const photoInputRef = useRef<HTMLInputElement | null>(null);
 
-  const photoQuery = (location.trim() || title.trim()).trim();
-  const cachedAutoPhoto = photoQuery ? getCachedPlacePhoto(photoQuery, destination) : undefined;
+  /**
+   * Event-driven photo lookup: called ONLY when the user selects a search result,
+   * pastes a Google Maps link, or explicitly taps "Cari Foto" (0 hits while typing).
+   */
+  const triggerPhotoLookup = async (
+    queryText: string,
+    targetMapsUrl?: string,
+    forceRefresh = false
+  ) => {
+    if (photoUrl && !forceRefresh) return;
+    const cleanQ = queryText.trim();
+    if (cleanQ.length < 2 && !targetMapsUrl) return;
 
-  useEffect(() => {
-    if (!open || photoUrl) return;
-    if (!photoQuery && !mapsUrlInput.trim()) return;
-    if (cachedAutoPhoto !== undefined) return;
+    setFetchingPhoto(true);
+    try {
+      const url = await fetchPlacePhotoUrl(cleanQ, destination, targetMapsUrl, forceRefresh);
+      if (url) {
+        setAutoPhotoUrl(url);
+        setHeroImgFailed(false);
+      } else if (forceRefresh) {
+        showToast(
+          lang === 'id' ? 'Foto otomatis tidak ditemukan untuk lokasi ini' : 'No auto photo found for this place',
+          'info'
+        );
+      }
+    } finally {
+      setFetchingPhoto(false);
+    }
+  };
 
-    let cancelled = false;
-    const timer = window.setTimeout(() => {
-      setFetchingPhoto(true);
-      void fetchPlacePhotoUrl(photoQuery, destination, mapsUrlInput.trim() || undefined)
-        .then((url) => {
-          if (!cancelled) {
-            setAutoPhotoUrl(url);
-            setHeroImgFailed(false);
-          }
-        })
-        .finally(() => {
-          if (!cancelled) setFetchingPhoto(false);
-        });
-    }, 350);
-
-    return () => {
-      cancelled = true;
-      window.clearTimeout(timer);
-    };
-  }, [open, photoUrl, photoQuery, destination, mapsUrlInput, cachedAutoPhoto]);
-
-  const effectiveHeroPhoto = !heroImgFailed
-    ? photoUrl || (cachedAutoPhoto !== undefined ? cachedAutoPhoto : autoPhotoUrl) || null
-    : null;
+  const effectiveHeroPhoto = !heroImgFailed ? photoUrl || autoPhotoUrl || null : null;
 
   const handleUploadPhoto = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -133,6 +136,9 @@ export const ActivityFormSheet: React.FC<ActivityFormSheetProps> = ({
       resolveSeqRef.current += 1;
       setResolvingLink(false);
       setCoords(parsed.coords);
+      if (!silent) {
+        void triggerPhotoLookup(parsed.placeName || location.trim() || title.trim(), parsed.mapsUrl);
+      }
       return parsed.coords;
     }
 
@@ -148,7 +154,13 @@ export const ActivityFormSheet: React.FC<ActivityFormSheetProps> = ({
           setCoords(nextCoords);
           if (resolved.placeName && !location.trim()) setLocation(resolved.placeName);
           if (resolved.placeName && !title.trim()) setTitle(resolved.placeName);
-          if (!silent) showToast(t('pinActive'), 'success');
+          if (!silent) {
+            showToast(t('pinActive'), 'success');
+            void triggerPhotoLookup(
+              resolved.placeName || location.trim() || title.trim(),
+              parsed.mapsUrl
+            );
+          }
           return nextCoords;
         }
         setResolveFailed(true);
@@ -252,7 +264,7 @@ export const ActivityFormSheet: React.FC<ActivityFormSheetProps> = ({
         category,
         location: location.trim() || destination,
         mapsUrl: cleanMapsUrl || undefined,
-        photoUrl: photoUrl.trim() || undefined,
+        photoUrl: (photoUrl.trim() || autoPhotoUrl || '').trim() || undefined,
         estimatedCost: Math.max(0, Number(cost) || 0),
         notes: notes.trim(),
         lat: finalCoords?.lat,
@@ -360,14 +372,34 @@ export const ActivityFormSheet: React.FC<ActivityFormSheetProps> = ({
                 <p className="text-[11px] text-white/85 truncate">{location.trim()}</p>
               )}
             </div>
-            <button
-              type="button"
-              onClick={() => photoInputRef.current?.click()}
-              className="shrink-0 h-8 px-2.5 rounded-[var(--radius-sm)] bg-black/45 hover:bg-black/60 backdrop-blur-xs text-[11px] font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
-            >
-              <Camera className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>{lang === 'id' ? 'Ganti Foto' : 'Change Photo'}</span>
-            </button>
+            <div className="flex items-center gap-1.5 shrink-0">
+              {!photoUrl && (
+                <button
+                  type="button"
+                  disabled={fetchingPhoto}
+                  onClick={() =>
+                    void triggerPhotoLookup(
+                      location.trim() || title.trim() || destination,
+                      mapsUrlInput.trim() || undefined,
+                      true
+                    )
+                  }
+                  aria-label={lang === 'id' ? 'Cari foto otomatis' : 'Find photo automatically'}
+                  className="h-8 px-2 rounded-[var(--radius-sm)] bg-black/45 hover:bg-black/60 backdrop-blur-xs text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer transition-colors disabled:opacity-60"
+                >
+                  <RefreshCw className={`w-3 h-3 ${fetchingPhoto ? 'animate-spin' : ''}`} aria-hidden="true" />
+                  <span>{lang === 'id' ? 'Cari Foto' : 'Find'}</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => photoInputRef.current?.click()}
+                className="h-8 px-2.5 rounded-[var(--radius-sm)] bg-black/45 hover:bg-black/60 backdrop-blur-xs text-[11px] font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+              >
+                <Camera className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>{lang === 'id' ? 'Ganti' : 'Upload'}</span>
+              </button>
+            </div>
           </div>
         </div>
 
@@ -436,6 +468,7 @@ export const ActivityFormSheet: React.FC<ActivityFormSheetProps> = ({
             if (!location.trim()) setLocation(place.name);
             if (!title.trim()) setTitle(place.name);
             showToast(t('pinActive'), 'success');
+            void triggerPhotoLookup(place.name, place.mapsUrl);
           }}
           onChangeUrl={(raw) => void applyMapsLink(raw)}
           onClearAll={() => {

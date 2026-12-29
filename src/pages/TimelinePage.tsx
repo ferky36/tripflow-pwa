@@ -33,6 +33,7 @@ import {
   type ExpenseSubmitPayload,
 } from '../components/budget/ExpenseFormSheet';
 import { mapActivityCategoryToExpenseCategory } from '../utils/budgetAnalytics';
+import { resolveAndPersistActivityPhoto } from '../utils/placePhoto';
 
 interface TimelinePageProps {
   trip: Trip;
@@ -96,6 +97,26 @@ export const TimelinePage: React.FC<TimelinePageProps> = ({
     }
     return map;
   }, [expenses]);
+
+  const actualByDayNumber = useMemo(() => {
+    const actDayMap = new Map<number, number>();
+    for (const a of activities) {
+      if (typeof a.id === 'number') actDayMap.set(a.id, a.dayNumber);
+    }
+    const map = new Map<number, number>();
+    for (const exp of expenses) {
+      const day =
+        typeof exp.dayNumber === 'number' && exp.dayNumber >= 1
+          ? exp.dayNumber
+          : typeof exp.activityId === 'number'
+            ? actDayMap.get(exp.activityId)
+            : undefined;
+      if (typeof day === 'number' && day >= 1) {
+        map.set(day, (map.get(day) ?? 0) + Math.max(0, exp.amount || 0));
+      }
+    }
+    return map;
+  }, [activities, expenses]);
 
   const dayActivities = useMemo(() => {
     if (safeSelectedDay === 0) {
@@ -224,14 +245,16 @@ export const TimelinePage: React.FC<TimelinePageProps> = ({
 
   const handleSaveActivity = async (payload: ActivitySubmitPayload) => {
     if (!trip.id) return;
+    let savedId: number | undefined;
     if (editingActivity?.id) {
+      savedId = editingActivity.id;
       await db.activities.update(editingActivity.id, payload);
       await normalizeDayOrder(trip.id, editingActivity.dayNumber);
       showToast(lang === 'id' ? 'Aktivitas diperbarui!' : 'Activity updated!', 'success');
     } else {
       const targetDay = safeSelectedDay === 0 ? 1 : safeSelectedDay;
       const countInTarget = activities.filter((a) => a.dayNumber === targetDay).length;
-      await db.activities.add({
+      savedId = await db.activities.add({
         ...payload,
         tripId: trip.id,
         dayNumber: targetDay,
@@ -241,6 +264,16 @@ export const TimelinePage: React.FC<TimelinePageProps> = ({
       showToast(lang === 'id' ? 'Aktivitas ditambahkan!' : 'Activity added!', 'success');
     }
     triggerHapticLight();
+
+    // Event-driven 1x background photo fetch & persist to Dexie (0 hits while typing)
+    if (savedId !== undefined && !payload.photoUrl) {
+      void resolveAndPersistActivityPhoto(
+        savedId,
+        payload.location || payload.title,
+        trip.destination,
+        payload.mapsUrl
+      );
+    }
   };
 
   const handleDeleteActivity = async (act: Activity) => {
@@ -598,6 +631,8 @@ export const TimelinePage: React.FC<TimelinePageProps> = ({
             );
 
             if (isDayAllCompleted) {
+              const groupActual = actualByDayNumber.get(dayNum) ?? 0;
+              const isOverEst = groupEst > 0 && groupActual > groupEst;
               return (
                 <div key={dayNum}>
                   <button
@@ -639,11 +674,27 @@ export const TimelinePage: React.FC<TimelinePageProps> = ({
                           </span>
                         </div>
                         <p
-                          className="text-[11px] mt-0.5 tabular-nums-strict truncate"
+                          className="text-[11px] mt-0.5 tabular-nums-strict flex items-center gap-1 flex-wrap"
                           style={{ color: 'var(--text-muted)' }}
                         >
-                          {groupItems.length} {lang === 'id' ? 'aktivitas' : 'stops'} • Est.{' '}
-                          {formatMoney(groupEst)}
+                          <span>
+                            {groupItems.length} {lang === 'id' ? 'aktivitas' : 'stops'} • Est.{' '}
+                            {formatMoney(groupEst)}
+                          </span>
+                          <span>•</span>
+                          <span
+                            className="font-semibold"
+                            style={{
+                              color:
+                                groupActual === 0
+                                  ? 'var(--text-muted)'
+                                  : isOverEst
+                                    ? 'var(--status-danger)'
+                                    : 'var(--status-success)',
+                            }}
+                          >
+                            {lang === 'id' ? 'Aktual' : 'Actual'} {formatMoney(groupActual)}
+                          </span>
                         </p>
                       </div>
                     </div>

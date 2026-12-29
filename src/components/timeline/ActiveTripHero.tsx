@@ -2,7 +2,10 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { CheckCircle2, ChevronLeft, ChevronRight, Map as MapIcon, Ticket } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import type { Activity } from '../../types/models';
-import { fetchPlacePhotoUrl, getCachedPlacePhoto } from '../../utils/placePhoto';
+import {
+  getCachedPlacePhoto,
+  resolveAndPersistActivityPhoto,
+} from '../../utils/placePhoto';
 import { isActivityPastSchedule } from '../../utils/scheduleUtils';
 
 interface ActiveTripHeroProps {
@@ -70,17 +73,20 @@ export const ActiveTripHero: React.FC<ActiveTripHeroProps> = ({
     : '';
 
   useEffect(() => {
-    if (!activeActivity || activeActivity.photoUrl) return;
+    if (!activeActivity || activeActivity.photoUrl || activeActivity.id === undefined) return;
     if (getCachedPlacePhoto(activeActivity.title, tripDestination) !== undefined) return;
 
     let cancelled = false;
-    void fetchPlacePhotoUrl(activeActivity.title, tripDestination, activeActivity.mapsUrl).then(
-      (url) => {
-        if (!cancelled) {
-          setResolvedPhotos((prev) => ({ ...prev, [photoLookupKey]: url }));
-        }
+    void resolveAndPersistActivityPhoto(
+      activeActivity.id,
+      activeActivity.location || activeActivity.title,
+      tripDestination,
+      activeActivity.mapsUrl
+    ).then((url) => {
+      if (!cancelled) {
+        setResolvedPhotos((prev) => ({ ...prev, [photoLookupKey]: url }));
       }
-    );
+    });
     return () => {
       cancelled = true;
     };

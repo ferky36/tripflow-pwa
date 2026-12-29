@@ -13,7 +13,10 @@ import {
 import { useApp } from '../../context/AppContext';
 import type { Activity } from '../../types/models';
 import { MOTION_EASE } from '../../motion/presets';
-import { fetchPlacePhotoUrl, getCachedPlacePhoto } from '../../utils/placePhoto';
+import {
+  getCachedPlacePhoto,
+  resolveAndPersistActivityPhoto,
+} from '../../utils/placePhoto';
 import { IconButton } from '../ui';
 
 interface ActivityCardProps {
@@ -48,20 +51,26 @@ export const ActivityCard: React.FC<ActivityCardProps> = ({
   const { t, lang, formatMoney } = useApp();
   const hasCoords = typeof activity.lat === 'number' && typeof activity.lng === 'number';
   const isCompleted = Boolean(activity.completed);
-  const cachedPhoto = getCachedPlacePhoto(activity.title, tripDestination);
+  const lookupText = activity.location || activity.title;
+  const cachedPhoto = getCachedPlacePhoto(lookupText, tripDestination);
   const [fetchedPhoto, setFetchedPhoto] = useState<string | null>(null);
   const [imgFailed, setImgFailed] = useState(false);
 
   useEffect(() => {
-    if (activity.photoUrl || cachedPhoto !== undefined) return;
+    if (activity.photoUrl || activity.id === undefined || cachedPhoto !== undefined) return;
     let cancelled = false;
-    void fetchPlacePhotoUrl(activity.title, tripDestination, activity.mapsUrl).then((url) => {
+    void resolveAndPersistActivityPhoto(
+      activity.id,
+      lookupText,
+      tripDestination,
+      activity.mapsUrl
+    ).then((url) => {
       if (!cancelled) setFetchedPhoto(url);
     });
     return () => {
       cancelled = true;
     };
-  }, [activity.title, activity.photoUrl, activity.mapsUrl, cachedPhoto, tripDestination]);
+  }, [activity.id, activity.photoUrl, activity.mapsUrl, lookupText, cachedPhoto, tripDestination]);
 
   const resolvedAutoPhoto = cachedPhoto !== undefined ? cachedPhoto : fetchedPhoto;
   const thumbUrl = !imgFailed ? activity.photoUrl || resolvedAutoPhoto : null;
