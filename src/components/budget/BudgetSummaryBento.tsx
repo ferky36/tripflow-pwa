@@ -3,7 +3,7 @@ import { AlertTriangle, CalendarDays, Pencil, Plus } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import type { ExpenseCategory, Trip } from '../../types/models';
 import type { BudgetAnalytics } from '../../utils/budgetAnalytics';
-import { AppButton, AppCard, IconButton, ProgressIndicator } from '../ui';
+import { AppButton, AppCard, ProgressIndicator } from '../ui';
 
 interface CategoryStat {
   cat: ExpenseCategory;
@@ -39,180 +39,183 @@ export const BudgetSummaryBento: React.FC<BudgetSummaryBentoProps> = ({
     remainingBudget,
     budgetPct,
     varianceVsEstimate,
-    variancePct,
     planningOverBudget,
     dailyAvgActual,
-    dailyAvgEstimated,
     perPersonActual,
-    perPersonEstimated,
     dailyBreakdown,
   } = analytics;
 
   const isOverTarget = remainingBudget < 0;
   const isNearLimit = budgetPct > 90 || isOverTarget;
   const isOverEstimate = varianceVsEstimate > 0;
+  const isGroupTrip = memberCount > 1;
+
+  const estimateHelperText = (() => {
+    if (totalEstimated === 0) {
+      return lang === 'id' ? 'Belum ada estimasi di Jadwal' : 'No estimates in Schedule';
+    }
+    if (totalActual === 0) {
+      return lang === 'id' ? 'Belum ada pengeluaran dicatat' : 'No expenses logged yet';
+    }
+    if (isOverEstimate) {
+      return lang === 'id'
+        ? `Aktual +${formatMoney(varianceVsEstimate)} di atas rencana`
+        : `Actual +${formatMoney(varianceVsEstimate)} over plan`;
+    }
+    if (varianceVsEstimate === 0) {
+      return lang === 'id' ? 'Pas sesuai rencana jadwal' : 'Matches schedule plan';
+    }
+    return lang === 'id'
+      ? `Aktual ${formatMoney(Math.abs(varianceVsEstimate))} di bawah rencana`
+      : `Actual ${formatMoney(Math.abs(varianceVsEstimate))} under plan`;
+  })();
 
   return (
     <div className="space-y-3">
-      {/* Bento Grid: Hero + 4 Informative Metric Tiles */}
-      <div className="grid grid-cols-2 gap-3">
-        {/* Tile 1 (Span 2): Hero Actual Spent + Target vs Schedule Estimated */}
-        <AppCard variant="elevated" className="col-span-2 space-y-3">
-          <div className="flex items-start justify-between gap-2">
-            <div className="min-w-0">
-              <p className="text-xs font-medium" style={{ color: 'var(--text-muted)' }}>
-                {t('actualSpent')}
-              </p>
-              <p className="text-2xl font-extrabold tabular-nums-strict mt-0.5 truncate">
-                {formatMoney(totalActual)}
-              </p>
-            </div>
-            <span
-              className="px-2.5 py-1 rounded-[var(--radius-sm)] text-xs font-bold shrink-0 tabular-nums-strict"
-              style={{
-                background: isNearLimit ? 'var(--status-danger-soft)' : 'var(--status-success-soft)',
-                color: isNearLimit ? 'var(--status-danger)' : 'var(--status-success)',
-              }}
-            >
-              {budgetPct}% {t('used')}
-            </span>
+      {/* Hero Budget Progress Card */}
+      <AppCard variant="elevated" className="space-y-3">
+        <div className="flex items-start justify-between gap-2">
+          <div className="min-w-0">
+            <p className="text-xs font-medium" style={{ color: 'var(--text-muted)' }}>
+              {t('actualSpent')}
+            </p>
+            <p className="text-2xl font-extrabold tabular-nums-strict mt-0.5 truncate">
+              {formatMoney(totalActual)}
+            </p>
           </div>
-
-          <ProgressIndicator value={Math.min(100, budgetPct)} label={t('actualSpent')} />
-
-          {/* 3-Pillar Strip: Target Budget | Estimasi Jadwal | Transaksi */}
-          <div
-            className="grid grid-cols-2 gap-2 pt-2 border-t text-xs"
-            style={{ borderColor: 'var(--border-subtle)' }}
-          >
-            <div className="min-w-0">
-              <div className="flex items-center gap-1" style={{ color: 'var(--text-muted)' }}>
-                <span>{t('target')}</span>
-                <IconButton
-                  size="sm"
-                  variant="ghost"
-                  aria-label={t('editBudgetTarget')}
-                  onClick={onEditTarget}
-                  className="!w-6 !h-6 !min-w-[24px] !min-h-[24px]"
-                >
-                  <Pencil className="w-3 h-3" />
-                </IconButton>
-              </div>
-              <p className="font-bold tabular-nums-strict truncate" style={{ color: 'var(--text-primary)' }}>
-                {formatMoney(trip.budgetTarget)}
-              </p>
-            </div>
-            <div className="min-w-0 text-right">
-              <p style={{ color: 'var(--text-muted)' }}>
-                {lang === 'id' ? 'Estimasi Jadwal' : 'Schedule Est.'}
-              </p>
-              <p className="font-bold tabular-nums-strict truncate" style={{ color: 'var(--brand-primary)' }}>
-                {formatMoney(totalEstimated)}
-              </p>
-            </div>
-          </div>
-
-          {planningOverBudget > 0 && (
-            <div
-              className="rounded-[var(--radius-md)] px-2.5 py-2 flex items-center gap-2 text-[11px] font-medium"
-              style={{ background: 'var(--status-danger-soft)', color: 'var(--status-danger)' }}
-            >
-              <AlertTriangle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-              <span>
-                {lang === 'id'
-                  ? `Estimasi jadwal melebihi target sebesar ${formatMoney(planningOverBudget)}`
-                  : `Schedule estimate exceeds target by ${formatMoney(planningOverBudget)}`}
-              </span>
-            </div>
-          )}
-        </AppCard>
-
-        {/* Tile 2: Remaining Budget (Target - Actual) */}
-        <AppCard variant="outlined" padding="sm">
-          <p className="text-[11px] font-medium" style={{ color: 'var(--text-muted)' }}>
-            {isOverTarget
-              ? lang === 'id'
-                ? 'Melebihi Target'
-                : 'Over Target'
-              : t('remaining')}
-          </p>
-          <p
-            className="text-base font-bold tabular-nums-strict mt-1 truncate"
-            style={{ color: isOverTarget ? 'var(--status-danger)' : 'var(--status-success)' }}
-          >
-            {isOverTarget ? `-${formatMoney(Math.abs(remainingBudget))}` : formatMoney(remainingBudget)}
-          </p>
-          <p className="text-[10px] mt-0.5 truncate" style={{ color: 'var(--text-muted)' }}>
-            {expenseCount} {t('transactions').toLowerCase()}
-          </p>
-        </AppCard>
-
-        {/* Tile 3: Variance vs Schedule Estimate (Actual - Estimated) */}
-        <AppCard variant="outlined" padding="sm">
-          <p className="text-[11px] font-medium" style={{ color: 'var(--text-muted)' }}>
-            {lang === 'id' ? 'vs Estimasi Jadwal' : 'vs Schedule Est.'}
-          </p>
-          <p
-            className="text-base font-bold tabular-nums-strict mt-1 truncate"
+          <span
+            className="px-2.5 py-1 rounded-[var(--radius-sm)] text-xs font-bold shrink-0 tabular-nums-strict"
             style={{
-              color:
-                totalEstimated === 0
-                  ? 'var(--text-secondary)'
-                  : isOverEstimate
-                    ? 'var(--status-danger)'
-                    : 'var(--status-success)',
+              background: isNearLimit ? 'var(--status-danger-soft)' : 'var(--status-success-soft)',
+              color: isNearLimit ? 'var(--status-danger)' : 'var(--status-success)',
             }}
           >
-            {totalEstimated === 0
-              ? '-'
-              : isOverEstimate
-                ? `+${formatMoney(varianceVsEstimate)}`
-                : `-${formatMoney(Math.abs(varianceVsEstimate))}`}
-          </p>
-          <p className="text-[10px] mt-0.5 truncate" style={{ color: 'var(--text-muted)' }}>
-            {totalEstimated === 0
-              ? lang === 'id'
-                ? 'Belum ada estimasi'
-                : 'No estimate yet'
-              : isOverEstimate
+            {budgetPct}% {t('used')}
+          </span>
+        </div>
+
+        <ProgressIndicator value={Math.min(100, budgetPct)} label={t('actualSpent')} />
+
+        {/* Clear 2-Column Footer: Remaining Budget vs Editable Target */}
+        <div
+          className="grid grid-cols-2 gap-3 pt-2.5 border-t"
+          style={{ borderColor: 'var(--border-subtle)' }}
+        >
+          <div className="min-w-0">
+            <p className="text-[11px] font-medium" style={{ color: 'var(--text-muted)' }}>
+              {isOverTarget
                 ? lang === 'id'
-                  ? `Di atas est. (${variancePct !== null ? `+${variancePct}%` : ''})`
-                  : `Over est. (${variancePct !== null ? `+${variancePct}%` : ''})`
-                : lang === 'id'
-                  ? `Hemat (${variancePct !== null ? `${variancePct}%` : '0%'})`
-                  : `Under est. (${variancePct !== null ? `${variancePct}%` : '0%'})`}
-          </p>
-        </AppCard>
+                  ? 'Melebihi Target'
+                  : 'Over Target'
+                : t('remaining')}
+            </p>
+            <p
+              className="text-sm font-bold tabular-nums-strict mt-0.5 truncate"
+              style={{ color: isOverTarget ? 'var(--status-danger)' : 'var(--status-success)' }}
+            >
+              {isOverTarget
+                ? `-${formatMoney(Math.abs(remainingBudget))}`
+                : formatMoney(remainingBudget)}
+            </p>
+            <p className="text-[11px] mt-0.5" style={{ color: 'var(--text-muted)' }}>
+              {expenseCount} {t('transactions').toLowerCase()}
+            </p>
+          </div>
 
-        {/* Tile 4: Daily Average */}
+          <div className="min-w-0 flex flex-col items-end text-right">
+            <p className="text-[11px] font-medium" style={{ color: 'var(--text-muted)' }}>
+              {t('target')}
+            </p>
+            <p
+              className="text-sm font-bold tabular-nums-strict mt-0.5 truncate max-w-full"
+              style={{ color: 'var(--text-primary)' }}
+            >
+              {formatMoney(trip.budgetTarget)}
+            </p>
+            <button
+              type="button"
+              onClick={onEditTarget}
+              className="mt-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-[var(--radius-sm)] text-[11px] font-semibold cursor-pointer hover:opacity-85 focus-ring-visible"
+              style={{
+                background: 'var(--brand-primary-soft)',
+                color: 'var(--brand-primary)',
+              }}
+            >
+              <Pencil className="w-3 h-3" aria-hidden="true" />
+              <span>{lang === 'id' ? 'Ubah Target' : 'Edit Target'}</span>
+            </button>
+          </div>
+        </div>
+
+        {planningOverBudget > 0 && (
+          <div
+            className="rounded-[var(--radius-md)] px-2.5 py-2 flex items-center gap-2 text-[11px] font-medium"
+            style={{ background: 'var(--status-danger-soft)', color: 'var(--status-danger)' }}
+          >
+            <AlertTriangle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            <span>
+              {lang === 'id'
+                ? `Rencana di Jadwal melebihi target sebesar ${formatMoney(planningOverBudget)}`
+                : `Schedule plan exceeds target by ${formatMoney(planningOverBudget)}`}
+            </span>
+          </div>
+        )}
+      </AppCard>
+
+      {/* Primary CTA: Always visible at the top of Budget Summary */}
+      <AppButton
+        fullWidth
+        leftIcon={<Plus className="w-4 h-4" />}
+        onClick={() => onAddExpense()}
+      >
+        {t('newExpense')}
+      </AppButton>
+
+      {/* 2 Concise Insight Tiles (No confusing duplicate metrics) */}
+      <div className="grid grid-cols-2 gap-3">
         <AppCard variant="outlined" padding="sm">
           <p className="text-[11px] font-medium" style={{ color: 'var(--text-muted)' }}>
-            {t('dailyAvg')}
+            {isGroupTrip
+              ? lang === 'id'
+                ? `Aktual / Orang (${memberCount})`
+                : `Actual / Person (${memberCount})`
+              : t('dailyAvg')}
           </p>
           <p
             className="text-base font-bold tabular-nums-strict mt-1 truncate"
             style={{ color: 'var(--text-primary)' }}
           >
-            {formatMoney(dailyAvgActual)}
+            {formatMoney(isGroupTrip ? perPersonActual : dailyAvgActual)}
           </p>
-          <p className="text-[10px] mt-0.5 truncate tabular-nums-strict" style={{ color: 'var(--text-muted)' }}>
-            Est. {formatMoney(dailyAvgEstimated)}/{lang === 'id' ? 'hari' : 'day'}
+          <p className="text-[11px] mt-0.5 truncate tabular-nums-strict" style={{ color: 'var(--text-muted)' }}>
+            {isGroupTrip
+              ? `${formatMoney(dailyAvgActual)}/${lang === 'id' ? 'hari' : 'day'}`
+              : `${Math.max(1, trip.daysCount)} ${t('days').toLowerCase()}`}
           </p>
         </AppCard>
 
-        {/* Tile 5: Per Person */}
         <AppCard variant="outlined" padding="sm">
           <p className="text-[11px] font-medium" style={{ color: 'var(--text-muted)' }}>
-            {lang === 'id' ? `Biaya / Orang (${Math.max(1, memberCount)})` : `Per Person (${Math.max(1, memberCount)})`}
+            {lang === 'id' ? 'Rencana di Jadwal' : 'Schedule Estimate'}
           </p>
           <p
             className="text-base font-bold tabular-nums-strict mt-1 truncate"
-            style={{ color: 'var(--text-primary)' }}
+            style={{ color: 'var(--brand-primary)' }}
           >
-            {formatMoney(perPersonActual)}
+            {formatMoney(totalEstimated)}
           </p>
-          <p className="text-[10px] mt-0.5 truncate tabular-nums-strict" style={{ color: 'var(--text-muted)' }}>
-            Est. {formatMoney(perPersonEstimated)}/{lang === 'id' ? 'org' : 'pax'}
+          <p
+            className="text-[11px] mt-0.5 truncate"
+            style={{
+              color:
+                totalActual > 0 && totalEstimated > 0
+                  ? isOverEstimate
+                    ? 'var(--status-danger)'
+                    : 'var(--status-success)'
+                  : 'var(--text-muted)',
+            }}
+          >
+            {estimateHelperText}
           </p>
         </AppCard>
       </div>
@@ -226,19 +229,12 @@ export const BudgetSummaryBento: React.FC<BudgetSummaryBentoProps> = ({
               className="text-xs font-bold uppercase tracking-wider"
               style={{ color: 'var(--text-muted)' }}
             >
-              {lang === 'id' ? 'Estimasi vs Aktual per Hari' : 'Daily Estimate vs Actual'}
+              {lang === 'id' ? 'Pengeluaran per Hari' : 'Spending by Day'}
             </h4>
           </div>
-          <AppButton
-            size="sm"
-            variant="ghost"
-            leftIcon={<Plus className="w-3.5 h-3.5" />}
-            onClick={() => onAddExpense()}
-            className="!min-h-[30px] !px-2"
-            style={{ color: 'var(--brand-primary)' }}
-          >
-            {lang === 'id' ? 'Catat' : 'Log'}
-          </AppButton>
+          <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+            {lang === 'id' ? 'Ketuk hari untuk detail' : 'Tap day for details'}
+          </span>
         </div>
 
         <div className="space-y-2.5">
@@ -261,7 +257,7 @@ export const BudgetSummaryBento: React.FC<BudgetSummaryBentoProps> = ({
               <div
                 key={row.dayNumber}
                 onClick={() => onSelectDayTransactions(row.dayNumber)}
-                className="rounded-[var(--radius-md)] p-2.5 border space-y-1.5 cursor-pointer transition-colors hover:opacity-90"
+                className="rounded-[var(--radius-md)] p-2.5 border space-y-1.5 cursor-pointer transition-all active:scale-[0.99] hover:opacity-90"
                 style={{
                   background: 'var(--bg-subtle)',
                   borderColor: 'var(--border-subtle)',
@@ -297,14 +293,14 @@ export const BudgetSummaryBento: React.FC<BudgetSummaryBentoProps> = ({
                       onAddExpense(row.dayNumber);
                     }}
                     aria-label={`${lang === 'id' ? 'Tambah biaya' : 'Add expense'} ${dayTitle}`}
-                    className="w-6 h-6 rounded-full flex items-center justify-center shrink-0 cursor-pointer"
+                    className="w-8 h-8 rounded-full flex items-center justify-center shrink-0 cursor-pointer focus-ring-visible"
                     style={{
                       background: 'var(--bg-surface)',
                       color: 'var(--brand-primary)',
                       border: '1px solid var(--border-subtle)',
                     }}
                   >
-                    <Plus className="w-3 h-3" aria-hidden="true" />
+                    <Plus className="w-3.5 h-3.5" aria-hidden="true" />
                   </button>
                 </div>
 
@@ -315,7 +311,8 @@ export const BudgetSummaryBento: React.FC<BudgetSummaryBentoProps> = ({
                   </span>
                   {!isPreTrip && (
                     <span style={{ color: 'var(--text-muted)' }}>
-                      Est.: <strong style={{ color: 'var(--text-secondary)' }}>{formatMoney(row.estimated)}</strong>
+                      {lang === 'id' ? 'Rencana' : 'Est.'}:{' '}
+                      <strong style={{ color: 'var(--text-secondary)' }}>{formatMoney(row.estimated)}</strong>
                     </span>
                   )}
                 </div>
@@ -331,27 +328,15 @@ export const BudgetSummaryBento: React.FC<BudgetSummaryBentoProps> = ({
 
       {/* Category Breakdown Card */}
       <AppCard variant="outlined" className="space-y-3">
-        <div className="flex items-center justify-between gap-2">
-          <h4
-            className="text-xs font-bold uppercase tracking-wider"
-            style={{ color: 'var(--text-muted)' }}
-          >
-            {t('byCategory')}
-          </h4>
-          <AppButton
-            size="sm"
-            variant="ghost"
-            leftIcon={<Plus className="w-3.5 h-3.5" />}
-            onClick={() => onAddExpense()}
-            className="!min-h-[32px] !px-2"
-            style={{ color: 'var(--brand-primary)' }}
-          >
-            {t('addActivity')}
-          </AppButton>
-        </div>
+        <h4
+          className="text-xs font-bold uppercase tracking-wider"
+          style={{ color: 'var(--text-muted)' }}
+        >
+          {t('byCategory')}
+        </h4>
 
         {categoryTotals.length === 0 ? (
-          <p className="text-xs py-2" style={{ color: 'var(--text-muted)' }}>
+          <p className="text-xs py-1" style={{ color: 'var(--text-muted)' }}>
             {lang === 'id' ? 'Belum ada pengeluaran dicatat.' : 'No expenses recorded yet.'}
           </p>
         ) : (
@@ -376,3 +361,4 @@ export const BudgetSummaryBento: React.FC<BudgetSummaryBentoProps> = ({
     </div>
   );
 };
+

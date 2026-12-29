@@ -14,3 +14,4 @@ export { ProgressIndicator } from './ProgressIndicator';
 export { SegmentedControl } from './SegmentedControl';
 export { AnimatedCheckbox } from './AnimatedCheckbox';
 export { CopyButton } from './CopyButton';
+export { CurrencyInput, type CurrencyInputProps } from './CurrencyInput';

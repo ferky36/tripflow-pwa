@@ -2,7 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { m } from 'motion/react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { getStaggerTransition } from '../motion/presets';
-import { Pencil, Plus, Receipt, RefreshCw, SlidersHorizontal, Trash2 } from 'lucide-react';
+import { ChevronRight, Plus, Receipt, RefreshCw, SlidersHorizontal } from 'lucide-react';
 import { db } from '../db/database';
 import { useApp } from '../context/AppContext';
 import type { CurrencyCode, Expense, ExpenseCategory, Trip } from '../types/models';
@@ -12,9 +12,9 @@ import { BottomSheet } from '../components/BottomSheet';
 import {
   AppButton,
   AppModal,
+  CurrencyInput,
   EmptyState,
   FormField,
-  IconButton,
   SegmentedControl,
   Snackbar,
 } from '../components/ui';
@@ -211,35 +211,26 @@ export const BudgetPage: React.FC<BudgetPageProps> = ({ trip }) => {
         ]}
       />
 
-      {/* Multi-Currency Strip */}
+      {/* Compact Currency & Rates Trigger */}
       <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
-          {CURRENCIES.map((c) => {
-            const active = currency === c;
-            return (
-              <button
-                key={c}
-                type="button"
-                onClick={() => setCurrency(c)}
-                className="px-2.5 py-1.5 rounded-[var(--radius-sm)] text-xs font-bold shrink-0 cursor-pointer transition-colors focus-ring-visible"
-                style={{
-                  background: active ? 'var(--brand-primary)' : 'var(--bg-surface)',
-                  color: active ? 'var(--brand-on-primary)' : 'var(--text-secondary)',
-                  border: `1px solid ${active ? 'var(--brand-primary)' : 'var(--border-subtle)'}`,
-                }}
-              >
-                {c}
-              </button>
-            );
-          })}
-        </div>
+        <span className="text-xs font-medium" style={{ color: 'var(--text-muted)' }}>
+          {t('displayCurrency')}
+        </span>
         <button
           type="button"
           onClick={() => setRatesSheetOpen(true)}
-          className="h-8 px-2.5 rounded-[var(--radius-sm)] text-xs font-semibold flex items-center gap-1 shrink-0 cursor-pointer"
-          style={{ background: 'var(--bg-subtle)', color: 'var(--text-secondary)' }}
+          className="min-h-[34px] px-3 rounded-[var(--radius-md)] text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 cursor-pointer focus-ring-visible transition-opacity hover:opacity-85"
+          style={{
+            background: 'var(--bg-surface)',
+            color: 'var(--text-primary)',
+            border: '1px solid var(--border-subtle)',
+          }}
         >
-          <SlidersHorizontal className="w-3.5 h-3.5" />
+          <span className="font-bold" style={{ color: 'var(--brand-primary)' }}>
+            {currency}
+          </span>
+          <span style={{ color: 'var(--text-muted)' }}>•</span>
+          <SlidersHorizontal className="w-3.5 h-3.5" style={{ color: 'var(--text-secondary)' }} />
           <span>{t('editRates')}</span>
         </button>
       </div>
@@ -310,18 +301,20 @@ export const BudgetPage: React.FC<BudgetPageProps> = ({ trip }) => {
             ))}
           </div>
 
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold" style={{ color: 'var(--text-muted)' }}>
-              {filteredExpenses.length} {t('transactions').toLowerCase()}
-            </span>
-            <AppButton
-              size="sm"
-              leftIcon={<Plus className="w-3.5 h-3.5" />}
-              onClick={() => openAddExpense(txDayFilter >= 0 ? txDayFilter : undefined)}
-            >
-              {t('newExpense')}
-            </AppButton>
-          </div>
+          {filteredExpenses.length > 0 && (
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-semibold" style={{ color: 'var(--text-muted)' }}>
+                {filteredExpenses.length} {t('transactions').toLowerCase()}
+              </span>
+              <AppButton
+                size="sm"
+                leftIcon={<Plus className="w-3.5 h-3.5" />}
+                onClick={() => openAddExpense(txDayFilter >= 0 ? txDayFilter : undefined)}
+              >
+                {t('newExpense')}
+              </AppButton>
+            </div>
+          )}
 
           {filteredExpenses.length === 0 ? (
             <EmptyState
@@ -344,10 +337,10 @@ export const BudgetPage: React.FC<BudgetPageProps> = ({ trip }) => {
                   animate={{ opacity: 1, y: 0 }}
                   transition={getStaggerTransition(idx)}
                   onClick={() => openEditExpense(exp)}
-                  className="rounded-[var(--radius-lg)] p-3.5 border flex items-center justify-between gap-2 cursor-pointer transition-colors"
+                  className="rounded-[var(--radius-lg)] p-3.5 border flex items-center justify-between gap-3 cursor-pointer transition-all active:scale-[0.99]"
                   style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
                 >
-                  <div className="min-w-0">
+                  <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-1.5 flex-wrap">
                       <p className="text-sm font-semibold truncate">{exp.title}</p>
                       <span
@@ -379,34 +372,18 @@ export const BudgetPage: React.FC<BudgetPageProps> = ({ trip }) => {
                       {exp.category} • {t('paidBy')}: {getMemberName(exp.paidByMemberId)}
                     </p>
                   </div>
-                  <div
-                    className="flex items-center gap-1.5 shrink-0"
-                    onClick={(e) => e.stopPropagation()}
-                  >
+                  <div className="flex items-center gap-1 shrink-0">
                     <span
-                      className="text-xs font-bold tabular-nums-strict mr-1"
+                      className="text-sm font-bold tabular-nums-strict"
                       style={{ color: 'var(--brand-primary)' }}
                     >
                       {formatMoney(exp.amount)}
                     </span>
-                    <IconButton
-                      size="sm"
-                      variant="surface"
-                      aria-label={t('editExpense')}
-                      onClick={() => openEditExpense(exp)}
-                    >
-                      <Pencil className="w-3.5 h-3.5" />
-                    </IconButton>
-                    {exp.id && (
-                      <IconButton
-                        size="sm"
-                        variant="danger"
-                        aria-label={t('delete')}
-                        onClick={() => handleDeleteExpense(exp)}
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </IconButton>
-                    )}
+                    <ChevronRight
+                      className="w-4 h-4 shrink-0"
+                      style={{ color: 'var(--text-muted)' }}
+                      aria-hidden="true"
+                    />
                   </div>
                 </m.div>
               ))}
@@ -468,25 +445,49 @@ export const BudgetPage: React.FC<BudgetPageProps> = ({ trip }) => {
         }
       >
         <FormField label={t('budgetTarget')}>
-          <input
-            type="number"
-            inputMode="numeric"
-            min={0}
-            className="field-input"
+          <CurrencyInput
             value={targetInput}
-            onChange={(e) => setTargetInput(e.target.value)}
+            onChange={setTargetInput}
+            prefix="Rp"
+            placeholder="0"
             autoFocus
           />
         </FormField>
       </AppModal>
 
-      {/* Edit Exchange Rates BottomSheet */}
+      {/* Currency & Exchange Rates BottomSheet */}
       <BottomSheet
         open={ratesSheetOpen}
         onClose={() => setRatesSheetOpen(false)}
-        title={t('editRates')}
+        title={`${t('displayCurrency')} & ${t('editRates')}`}
       >
-        <div className="space-y-3 pt-1">
+        <div className="space-y-4 pt-1">
+          <div className="space-y-2">
+            <p className="text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>
+              {lang === 'id' ? 'Pilih Mata Uang Tampilan' : 'Select Display Currency'}
+            </p>
+            <div className="grid grid-cols-4 gap-2">
+              {CURRENCIES.map((c) => {
+                const active = currency === c;
+                return (
+                  <button
+                    key={c}
+                    type="button"
+                    onClick={() => setCurrency(c)}
+                    className="min-h-[40px] rounded-[var(--radius-md)] text-xs font-bold cursor-pointer transition-colors focus-ring-visible"
+                    style={{
+                      background: active ? 'var(--brand-primary)' : 'var(--bg-subtle)',
+                      color: active ? 'var(--brand-on-primary)' : 'var(--text-primary)',
+                      border: `1px solid ${active ? 'var(--brand-primary)' : 'var(--border-subtle)'}`,
+                    }}
+                  >
+                    {c}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
           <div
             className="rounded-[var(--radius-md)] p-3 border flex items-center justify-between gap-2"
             style={{ background: 'var(--bg-subtle)', borderColor: 'var(--border-subtle)' }}

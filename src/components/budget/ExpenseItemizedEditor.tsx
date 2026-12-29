@@ -3,7 +3,7 @@ import { Percent, Plus, Tag, Trash2, X } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import type { DiscountType, ExpenseItem, Member } from '../../types/models';
 import { computeItemizedTotals, convertDiscountValue } from '../../utils/splitBill';
-import { IconButton } from '../ui';
+import { CurrencyInput, IconButton } from '../ui';
 
 interface ExpenseItemizedEditorProps {
   items: ExpenseItem[];
@@ -138,37 +138,42 @@ export const ExpenseItemizedEditor: React.FC<ExpenseItemizedEditorProps> = ({
               </div>
 
               {/* Row 2: Full-width Price Input */}
-              <input
-                type="number"
-                inputMode="numeric"
-                min={0}
-                className="field-input h-11 tabular-nums-strict"
-                value={item.price || ''}
-                onChange={(e) =>
-                  updateItem(idx, { price: Math.max(0, Number(e.target.value) || 0) })
-                }
+              <CurrencyInput
+                className="h-11"
+                prefix="Rp"
+                value={item.price ? String(item.price) : ''}
+                onChange={(raw) => updateItem(idx, { price: raw ? Number(raw) : 0 })}
                 placeholder={t('itemPricePlaceholder')}
               />
 
               {/* Optional Per-Item Discount Row */}
               {showItemDisc ? (
                 <div className="flex items-center gap-2">
-                  <input
-                    type="number"
-                    inputMode={itemDiscType === 'percent' ? 'decimal' : 'numeric'}
-                    min={0}
-                    max={itemDiscType === 'percent' ? 100 : undefined}
-                    className="field-input flex-1 min-w-0 h-10 tabular-nums-strict"
-                    value={item.discountValue || ''}
-                    onChange={(e) =>
-                      updateItem(idx, {
-                        discountValue: Math.max(0, Number(e.target.value) || 0),
-                      })
-                    }
-                    placeholder={
-                      itemDiscType === 'percent' ? `${t('itemDiscount')} (%)` : `${t('itemDiscount')} (Rp)`
-                    }
-                  />
+                  {itemDiscType === 'amount' ? (
+                    <CurrencyInput
+                      className="flex-1 min-w-0 h-10"
+                      value={item.discountValue ? String(item.discountValue) : ''}
+                      onChange={(raw) =>
+                        updateItem(idx, { discountValue: raw ? Number(raw) : 0 })
+                      }
+                      placeholder={`${t('itemDiscount')} (Rp)`}
+                    />
+                  ) : (
+                    <input
+                      type="number"
+                      inputMode="decimal"
+                      min={0}
+                      max={100}
+                      className="field-input flex-1 min-w-0 h-10 tabular-nums-strict"
+                      value={item.discountValue || ''}
+                      onChange={(e) =>
+                        updateItem(idx, {
+                          discountValue: Math.max(0, Number(e.target.value) || 0),
+                        })
+                      }
+                      placeholder={`${t('itemDiscount')} (%)`}
+                    />
+                  )}
                   {renderUnitToggle(itemDiscType, (next) => {
                     if (next === itemDiscType) return;
                     const converted = convertDiscountValue(
@@ -292,16 +297,26 @@ export const ExpenseItemizedEditor: React.FC<ExpenseItemizedEditorProps> = ({
               onChangeDiscountValue(converted > 0 ? String(converted) : '');
             })}
           </div>
-          <input
-            type="number"
-            inputMode={discountType === 'percent' ? 'decimal' : 'numeric'}
-            min={0}
-            max={discountType === 'percent' ? 100 : undefined}
-            className="field-input h-11 tabular-nums-strict"
-            value={discountValue}
-            onChange={(e) => onChangeDiscountValue(e.target.value)}
-            placeholder={discountType === 'percent' ? '0 %' : '0 Rp'}
-          />
+          {discountType === 'amount' ? (
+            <CurrencyInput
+              className="h-11"
+              prefix="Rp"
+              value={discountValue}
+              onChange={onChangeDiscountValue}
+              placeholder="0"
+            />
+          ) : (
+            <input
+              type="number"
+              inputMode="decimal"
+              min={0}
+              max={100}
+              className="field-input h-11 tabular-nums-strict"
+              value={discountValue}
+              onChange={(e) => onChangeDiscountValue(e.target.value)}
+              placeholder="0 %"
+            />
+          )}
         </div>
       </div>
 

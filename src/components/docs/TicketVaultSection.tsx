@@ -79,9 +79,11 @@ export const TicketVaultSection: React.FC<TicketVaultSectionProps> = ({
           <ShieldCheck className="w-4 h-4 shrink-0" style={{ color: 'var(--brand-primary)' }} aria-hidden="true" />
           <span>{t('vaultSafeSubtitle')}</span>
         </div>
-        <AppButton size="sm" leftIcon={<Plus className="w-3.5 h-3.5" />} onClick={onAddNew}>
-          {t('uploadTicket').replace('+ ', '')}
-        </AppButton>
+        {documents.length > 0 && (
+          <AppButton size="sm" leftIcon={<Plus className="w-3.5 h-3.5" />} onClick={onAddNew}>
+            {t('uploadTicket').replace('+ ', '')}
+          </AppButton>
+        )}
       </div>
 
       {/* Auto-center Category Filter Strip */}

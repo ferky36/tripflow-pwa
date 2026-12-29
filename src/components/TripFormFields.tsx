@@ -1,6 +1,6 @@
 import React from 'react';
 import { useApp } from '../context/AppContext';
-import { FormField } from './ui';
+import { CurrencyInput, FormField } from './ui';
 
 export interface TripFormValues {
   name: string;
@@ -64,13 +64,11 @@ export const TripFormFields: React.FC<TripFormFieldsProps> = ({ values, onChange
       </div>
 
       <FormField label={t('budgetTarget')}>
-        <input
-          type="number"
-          inputMode="numeric"
-          min={0}
-          className="field-input"
+        <CurrencyInput
           value={values.budgetTarget}
-          onChange={(e) => onChange({ budgetTarget: e.target.value })}
+          onChange={(raw) => onChange({ budgetTarget: raw })}
+          prefix="Rp"
+          placeholder="0"
         />
       </FormField>
     </div>

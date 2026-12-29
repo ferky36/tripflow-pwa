@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Trash2 } from 'lucide-react';
+import { ChevronDown, Trash2, Users } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import type {
   DiscountType,
@@ -11,7 +11,7 @@ import type {
 } from '../../types/models';
 import { computeItemizedTotals } from '../../utils/splitBill';
 import { BottomSheet } from '../BottomSheet';
-import { AppButton, FormField, SegmentedControl } from '../ui';
+import { AppButton, CurrencyInput, FormField, SegmentedControl } from '../ui';
 import { ExpenseItemizedEditor } from './ExpenseItemizedEditor';
 
 const EXPENSE_CATS: ExpenseCategory[] = [
@@ -119,7 +119,35 @@ export const ExpenseFormSheet: React.FC<ExpenseFormSheetProps> = ({
     const val = editingExpense?.discountValue ?? editingExpense?.discountAmount;
     return val ? String(val) : '';
   });
+  const [splitExpanded, setSplitExpanded] = useState(() => {
+    if (!editingExpense) return false;
+    if (editingExpense.splitMode && editingExpense.splitMode !== 'equal') return true;
+    const savedSplit = editingExpense.splitAmongMemberIds ?? [];
+    return savedSplit.length > 0 && savedSplit.length < allMemberIds.length;
+  });
   const [saving, setSaving] = useState(false);
+
+  const isGroupTrip = members.length > 1;
+  const payerName =
+    members.find((m) => m.id === (paidBy || allMemberIds[0]))?.name ?? members[0]?.name ?? '-';
+  const splitSummaryText = (() => {
+    if (splitMode === 'itemized') {
+      return `${t('paidBy')} ${payerName} • ${t('splitModeItemized')}`;
+    }
+    if (splitMode === 'exact') {
+      return `${t('paidBy')} ${payerName} • ${t('splitModeExact')}`;
+    }
+    const activeCount = splitIds.length > 0 ? splitIds.length : allMemberIds.length;
+    const scopeText =
+      activeCount === allMemberIds.length
+        ? lang === 'id'
+          ? `Bagi rata (${activeCount} org)`
+          : `Split equally (${activeCount})`
+        : lang === 'id'
+          ? `Bagi ${activeCount} dari ${allMemberIds.length} org`
+          : `Split ${activeCount} of ${allMemberIds.length}`;
+    return `${t('paidBy')} ${payerName} • ${scopeText}`;
+  })();
 
   const itemizedTotals = computeItemizedTotals(
     items,
@@ -252,13 +280,10 @@ export const ExpenseFormSheet: React.FC<ExpenseFormSheetProps> = ({
         <div className="grid grid-cols-2 gap-3">
           {splitMode !== 'itemized' && (
             <FormField label={t('amountIdr')} required>
-              <input
-                type="number"
-                inputMode="numeric"
-                min={0}
-                className="field-input"
+              <CurrencyInput
                 value={amount}
-                onChange={(e) => setAmount(e.target.value)}
+                onChange={setAmount}
+                prefix="Rp"
                 placeholder="0"
               />
             </FormField>
@@ -314,117 +339,169 @@ export const ExpenseFormSheet: React.FC<ExpenseFormSheetProps> = ({
           </div>
         </FormField>
 
-        <FormField label={t('paidBy')}>
-          <div className="select-wrap">
-            <select
-              className="field-select"
-              value={paidBy}
-              onChange={(e) => setPaidBy(Number(e.target.value))}
+        {/* Progressive Disclosure: Split Bill only shown when trip has > 1 member */}
+        {isGroupTrip && (
+          <div
+            className="rounded-[var(--radius-lg)] border overflow-hidden"
+            style={{ background: 'var(--bg-canvas)', borderColor: 'var(--border-subtle)' }}
+          >
+            <button
+              type="button"
+              onClick={() => setSplitExpanded((prev) => !prev)}
+              aria-expanded={splitExpanded}
+              className="w-full min-h-[48px] px-3.5 py-2.5 flex items-center justify-between gap-2 text-left cursor-pointer focus-ring-visible transition-opacity hover:opacity-90"
             >
-              {members.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.name}
-                </option>
-              ))}
-            </select>
-          </div>
-        </FormField>
-
-        {/* 3-Mode Split Selector */}
-        <div className="space-y-2.5">
-          <span className="field-label">{t('splitAmong')}</span>
-          <SegmentedControl
-            value={splitMode}
-            onChange={setSplitMode}
-            options={[
-              { value: 'equal', label: t('splitModeEqual') },
-              { value: 'exact', label: t('splitModeExact') },
-              { value: 'itemized', label: t('splitModeItemized') },
-            ]}
-          />
-
-          {splitMode === 'equal' && (
-            <div className="flex flex-wrap gap-2 pt-0.5">
-              {members.map((m) => {
-                const selected = m.id !== undefined && splitIds.includes(m.id);
-                return (
-                  <button
-                    key={m.id}
-                    type="button"
-                    onClick={() => m.id !== undefined && toggleSplitMember(m.id)}
-                    className="px-3 py-1.5 rounded-[var(--radius-sm)] text-xs font-semibold cursor-pointer transition-colors focus-ring-visible"
-                    style={{
-                      background: selected ? 'var(--brand-primary)' : 'var(--bg-subtle)',
-                      color: selected ? 'var(--brand-on-primary)' : 'var(--text-secondary)',
-                    }}
-                  >
-                    {m.name}
-                  </button>
-                );
-              })}
-            </div>
-          )}
-
-          {splitMode === 'exact' && (
-            <div className="space-y-2.5 pt-1">
-              {members.map((m) => (
-                <div
-                  key={m.id}
-                  className="p-2.5 rounded-[var(--radius-md)] border flex items-center justify-between gap-3"
-                  style={{ background: 'var(--bg-subtle)', borderColor: 'var(--border-subtle)' }}
+              <div className="flex items-center gap-2.5 min-w-0">
+                <span
+                  className="w-8 h-8 rounded-[var(--radius-sm)] flex items-center justify-center shrink-0"
+                  style={{ background: 'var(--brand-primary-soft)', color: 'var(--brand-primary)' }}
                 >
-                  <div className="flex items-center gap-2 min-w-0 flex-1">
-                    <span
-                      className="w-7 h-7 rounded-full text-white text-[11px] font-bold flex items-center justify-center shrink-0"
-                      style={{ background: m.color }}
-                    >
-                      {m.name.slice(0, 2).toUpperCase()}
-                    </span>
-                    <span className="text-sm font-semibold truncate">{m.name}</span>
-                  </div>
-                  <input
-                    type="number"
-                    inputMode="numeric"
-                    min={0}
-                    className="field-input w-[144px] shrink-0 h-10 text-right tabular-nums-strict"
-                    value={exactShares[m.id ?? -1] ?? ''}
-                    onChange={(e) =>
-                      m.id !== undefined &&
-                      setExactShares((prev) => ({ ...prev, [m.id!]: e.target.value }))
-                    }
-                    placeholder="0"
-                  />
+                  <Users className="w-4 h-4" aria-hidden="true" />
+                </span>
+                <div className="min-w-0">
+                  <p className="text-xs font-bold leading-tight" style={{ color: 'var(--text-primary)' }}>
+                    {t('splitBill')}
+                  </p>
+                  <p className="text-[11px] truncate mt-0.5" style={{ color: 'var(--text-muted)' }}>
+                    {splitSummaryText}
+                  </p>
                 </div>
-              ))}
-              <p
-                className="text-xs font-semibold tabular-nums-strict px-0.5"
-                style={{
-                  color: exactDiff === 0 ? 'var(--status-success)' : 'var(--status-warning)',
-                }}
+              </div>
+              <span
+                className="inline-flex items-center gap-1 text-xs font-semibold shrink-0"
+                style={{ color: 'var(--brand-primary)' }}
               >
-                {exactDiff === 0
-                  ? `✓ ${t('exactBalanced')}`
-                  : `${t('remainingDiff')}: ${formatMoney(Math.abs(exactDiff))}`}
-              </p>
-            </div>
-          )}
+                <span>{splitExpanded ? (lang === 'id' ? 'Tutup' : 'Hide') : (lang === 'id' ? 'Atur' : 'Customize')}</span>
+                <ChevronDown
+                  className={`w-4 h-4 transition-transform duration-200 ${splitExpanded ? 'rotate-180' : ''}`}
+                  aria-hidden="true"
+                />
+              </span>
+            </button>
 
-          {splitMode === 'itemized' && (
-            <ExpenseItemizedEditor
-              items={items}
-              members={members}
-              taxPercent={taxPercent}
-              servicePercent={servicePercent}
-              discountType={discountType}
-              discountValue={discountValue}
-              onChangeItems={setItems}
-              onChangeTax={setTaxPercent}
-              onChangeService={setServicePercent}
-              onChangeDiscountType={setDiscountType}
-              onChangeDiscountValue={setDiscountValue}
-            />
-          )}
-        </div>
+            <div
+              className={`grid transition-[grid-template-rows,opacity] duration-250 ease-out ${
+                splitExpanded ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0 pointer-events-none'
+              }`}
+            >
+              <div className="overflow-hidden min-h-0">
+                <div
+                  className="px-3.5 pb-3.5 pt-2.5 border-t space-y-3"
+                  style={{ borderColor: 'var(--border-subtle)' }}
+                >
+                  <FormField label={t('paidBy')}>
+                    <div className="select-wrap">
+                      <select
+                        className="field-select"
+                        value={paidBy}
+                        onChange={(e) => setPaidBy(Number(e.target.value))}
+                      >
+                        {members.map((m) => (
+                          <option key={m.id} value={m.id}>
+                            {m.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </FormField>
+
+                  {/* 3-Mode Split Selector */}
+                  <div className="space-y-2.5">
+                    <span className="field-label">{t('splitAmong')}</span>
+                    <SegmentedControl
+                      value={splitMode}
+                      onChange={setSplitMode}
+                      options={[
+                        { value: 'equal', label: t('splitModeEqual') },
+                        { value: 'exact', label: t('splitModeExact') },
+                        { value: 'itemized', label: t('splitModeItemized') },
+                      ]}
+                    />
+
+                    {splitMode === 'equal' && (
+                      <div className="flex flex-wrap gap-2 pt-0.5">
+                        {members.map((m) => {
+                          const selected = m.id !== undefined && splitIds.includes(m.id);
+                          return (
+                            <button
+                              key={m.id}
+                              type="button"
+                              onClick={() => m.id !== undefined && toggleSplitMember(m.id)}
+                              className="px-3 py-1.5 rounded-[var(--radius-sm)] text-xs font-semibold cursor-pointer transition-colors focus-ring-visible"
+                              style={{
+                                background: selected ? 'var(--brand-primary)' : 'var(--bg-subtle)',
+                                color: selected ? 'var(--brand-on-primary)' : 'var(--text-secondary)',
+                              }}
+                            >
+                              {m.name}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    {splitMode === 'exact' && (
+                      <div className="space-y-2.5 pt-1">
+                        {members.map((m) => (
+                          <div
+                            key={m.id}
+                            className="p-2.5 rounded-[var(--radius-md)] border flex items-center justify-between gap-3"
+                            style={{ background: 'var(--bg-subtle)', borderColor: 'var(--border-subtle)' }}
+                          >
+                            <div className="flex items-center gap-2 min-w-0 flex-1">
+                              <span
+                                className="w-7 h-7 rounded-full text-white text-[11px] font-bold flex items-center justify-center shrink-0"
+                                style={{ background: m.color }}
+                              >
+                                {m.name.slice(0, 2).toUpperCase()}
+                              </span>
+                              <span className="text-sm font-semibold truncate">{m.name}</span>
+                            </div>
+                            <CurrencyInput
+                              value={exactShares[m.id ?? -1] ?? ''}
+                              onChange={(raw) =>
+                                m.id !== undefined &&
+                                setExactShares((prev) => ({ ...prev, [m.id!]: raw }))
+                              }
+                              className="w-[144px] shrink-0 h-10 text-right"
+                              placeholder="0"
+                            />
+                          </div>
+                        ))}
+                        <p
+                          className="text-xs font-semibold tabular-nums-strict px-0.5"
+                          style={{
+                            color: exactDiff === 0 ? 'var(--status-success)' : 'var(--status-warning)',
+                          }}
+                        >
+                          {exactDiff === 0
+                            ? `✓ ${t('exactBalanced')}`
+                            : `${t('remainingDiff')}: ${formatMoney(Math.abs(exactDiff))}`}
+                        </p>
+                      </div>
+                    )}
+
+                    {splitMode === 'itemized' && (
+                      <ExpenseItemizedEditor
+                        items={items}
+                        members={members}
+                        taxPercent={taxPercent}
+                        servicePercent={servicePercent}
+                        discountType={discountType}
+                        discountValue={discountValue}
+                        onChangeItems={setItems}
+                        onChangeTax={setTaxPercent}
+                        onChangeService={setServicePercent}
+                        onChangeDiscountType={setDiscountType}
+                        onChangeDiscountValue={setDiscountValue}
+                      />
+                    )}
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
     </BottomSheet>
   );

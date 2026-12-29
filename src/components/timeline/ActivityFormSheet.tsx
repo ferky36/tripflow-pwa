@@ -4,7 +4,7 @@ import { useApp } from '../../context/AppContext';
 import type { Activity, ActivityCategory } from '../../types/models';
 import { parseGoogleMapsInput, resolveGoogleMapsShortUrl } from '../../utils/geoUtils';
 import { BottomSheet } from '../BottomSheet';
-import { AppButton, FormField } from '../ui';
+import { AppButton, CurrencyInput, FormField } from '../ui';
 import { MapsPinField } from './MapsPinField';
 
 const CATEGORIES: ActivityCategory[] = ['Wisata', 'Kuliner', 'Transport', 'Hotel', 'Belanja', 'Lainnya'];
@@ -307,13 +307,10 @@ export const ActivityFormSheet: React.FC<ActivityFormSheetProps> = ({
         />
 
         <FormField label={t('estimatedCost')}>
-          <input
-            type="number"
-            inputMode="numeric"
-            min={0}
-            className="field-input"
+          <CurrencyInput
             value={cost}
-            onChange={(e) => setCost(e.target.value)}
+            onChange={setCost}
+            prefix="Rp"
             placeholder="0"
           />
         </FormField>

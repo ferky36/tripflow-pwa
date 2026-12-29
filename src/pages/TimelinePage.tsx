@@ -519,9 +519,11 @@ export const TimelinePage: React.FC<TimelinePageProps> = ({ trip, onNavigateTab 
               <Trash2 className="w-3.5 h-3.5" />
             </IconButton>
           )}
-          <AppButton size="sm" leftIcon={<Plus className="w-3.5 h-3.5" />} onClick={openNewSheet}>
-            {t('addActivity')}
-          </AppButton>
+          {dayActivities.length > 0 && (
+            <AppButton size="sm" leftIcon={<Plus className="w-3.5 h-3.5" />} onClick={openNewSheet}>
+              {t('addActivity')}
+            </AppButton>
+          )}
         </div>
       </div>
 
