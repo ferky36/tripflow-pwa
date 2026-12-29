@@ -57,4 +57,39 @@ describe('routeOptimizer', () => {
     ];
     expect(optimizeDayRouteOrder(alreadyOptimal).changed).toBe(false);
   });
+
+  it('preserves round-trip origin & return stop (e.g. Hotel morning -> stops -> Hotel night) without placing them adjacent', () => {
+    // Hotel (1) -> Far (2) -> Near (3) -> Mid (4) -> Back to Hotel (5)
+    const acts = [
+      makeAct(1, '08:00', 0, -7.2, 107.8),
+      makeAct(2, '10:00', 1, -7.2, 108.05),
+      makeAct(3, '13:00', 2, -7.2, 107.86),
+      makeAct(4, '15:00', 3, -7.2, 107.95),
+      makeAct(5, '19:00', 4, -7.2, 107.8), // Same Hotel coordinates!
+    ];
+
+    const res = optimizeDayRouteOrder(acts);
+    expect(res.changed).toBe(true);
+    const ids = res.updates.map((u) => u.id);
+    // Hotel stays first and last — NEVER adjacent [1, 5, ...]
+    expect(ids[0]).toBe(1);
+    expect(ids[ids.length - 1]).toBe(5);
+    expect(ids).toEqual([1, 3, 4, 2, 5]);
+  });
+
+  it('never places mid-day repeat visits to the same destination back-to-back', () => {
+    // Hotel (1) -> Far spot (2) -> Back to Hotel rest (3) -> Dinner spot (4)
+    const acts = [
+      makeAct(1, '08:00', 0, -7.2, 107.8),
+      makeAct(2, '10:00', 1, -7.2, 108.05),
+      makeAct(3, '14:00', 2, -7.2, 107.8), // Same Hotel
+      makeAct(4, '19:00', 3, -7.2, 107.85),
+    ];
+
+    const res = optimizeDayRouteOrder(acts);
+    const finalIds = res.changed ? res.updates.map((u) => u.id) : acts.map((a) => a.id);
+    const idx1 = finalIds.indexOf(1);
+    const idx3 = finalIds.indexOf(3);
+    expect(Math.abs(idx1 - idx3)).toBeGreaterThan(1);
+  });
 });
