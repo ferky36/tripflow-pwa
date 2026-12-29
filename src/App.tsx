@@ -3,6 +3,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { db, seedSampleTrip } from './db/database';
 import { AppProvider, useApp } from './context/AppContext';
 import type { SharedTripPayload, TabId } from './types/models';
+import type { MapFocusTarget } from './pages/MapPage';
 import { decodeSharedTripFromHash, importTripPayload } from './utils/shareUtils';
 import { SAFE_AREA_BOTTOM } from './platform/safeArea';
 import { SplashScreen } from './components/SplashScreen';
@@ -43,6 +44,7 @@ const AppContent: React.FC = () => {
     return localStorage.getItem(ONBOARDED_KEY) !== '1';
   });
   const [activeTab, setActiveTab] = useState<TabId>('timeline');
+  const [mapFocusTarget, setMapFocusTarget] = useState<MapFocusTarget | null>(null);
   const [refreshTick, setRefreshTick] = useState(0);
   const [autoPlanOpen, setAutoPlanOpen] = useState(false);
   const [tripsSheetOpen, setTripsSheetOpen] = useState(false);
@@ -259,7 +261,11 @@ const AppContent: React.FC = () => {
                 </div>
               }
             >
-              <MapPage trip={activeTrip} onNavigateTab={handleNavigateTab} />
+              <MapPage
+                trip={activeTrip}
+                focusTarget={mapFocusTarget}
+                onNavigateTab={handleNavigateTab}
+              />
             </Suspense>
           </main>
         ) : (
@@ -275,7 +281,18 @@ const AppContent: React.FC = () => {
               style={{ paddingBottom: `calc(88px + ${SAFE_AREA_BOTTOM})` }}
             >
               {activeTab === 'timeline' && (
-                <TimelinePage trip={activeTrip} onNavigateTab={handleNavigateTab} />
+                <TimelinePage
+                  trip={activeTrip}
+                  onNavigateTab={handleNavigateTab}
+                  onOpenRouteForActivity={(act) => {
+                    setMapFocusTarget((prev) => ({
+                      dayNumber: act.dayNumber,
+                      activityId: act.id,
+                      seq: (prev?.seq ?? 0) + 1,
+                    }));
+                    setActiveTab('map');
+                  }}
+                />
               )}
               {activeTab === 'budget' && <BudgetPage trip={activeTrip} />}
               {activeTab === 'docs' && <DocsPage trip={activeTrip} />}

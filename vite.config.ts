@@ -4,6 +4,7 @@ import tailwindcss from '@tailwindcss/vite';
 import { VitePWA } from 'vite-plugin-pwa';
 import { onRequestPost as handleGeneratePlan } from './functions/api/generate-plan.ts';
 import { onRequestPost as handleScanReceipt } from './functions/api/scan-receipt.ts';
+import { onRequestGet as handlePlacePhoto } from './functions/api/place-photo.ts';
 
 const ALLOWED_MAPS_HOSTS = new Set([
   'maps.app.goo.gl',
@@ -484,6 +485,19 @@ function mapsResolverDevPlugin(geminiApiKey?: string, groqApiKey?: string): Plug
         }
       });
 
+      server.middlewares.use('/api/place-photo', async (req, res) => {
+        res.setHeader('Content-Type', 'application/json');
+        try {
+          const webReq = new Request(`http://localhost/api/place-photo${req.url ?? ''}`);
+          const webRes = await handlePlacePhoto({ request: webReq, env: {} });
+          res.statusCode = webRes.status;
+          res.end(await webRes.text());
+        } catch {
+          res.statusCode = 200;
+          res.end(JSON.stringify({ photoUrl: null, source: 'none' }));
+        }
+      });
+
       const localShortStore = new Map<string, string>();
       const shortIdChars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
       const generateDevShortId = (len = 7) =>
@@ -607,6 +621,20 @@ export default defineConfig(({ mode }) => {
               cacheName: 'osm-tiles-cache',
               expiration: {
                 maxEntries: 250,
+                maxAgeSeconds: 60 * 60 * 24 * 30,
+              },
+              cacheableResponse: {
+                statuses: [0, 200],
+              },
+            },
+          },
+          {
+            urlPattern: /^https:\/\/(upload\.wikimedia\.org|lh[3-6]\.googleusercontent\.com)\/.*/i,
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'place-photos-cache',
+              expiration: {
+                maxEntries: 150,
                 maxAgeSeconds: 60 * 60 * 24 * 30,
               },
               cacheableResponse: {

@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { m } from 'motion/react';
 import {
   ArrowDown,
@@ -13,10 +13,12 @@ import {
 import { useApp } from '../../context/AppContext';
 import type { Activity } from '../../types/models';
 import { MOTION_EASE } from '../../motion/presets';
+import { fetchPlacePhotoUrl, getCachedPlacePhoto } from '../../utils/placePhoto';
 import { IconButton } from '../ui';
 
 interface ActivityCardProps {
   activity: Activity;
+  tripDestination?: string;
   isFirst: boolean;
   isLast: boolean;
   isPastSchedule?: boolean;
@@ -31,6 +33,7 @@ interface ActivityCardProps {
 
 export const ActivityCard: React.FC<ActivityCardProps> = ({
   activity,
+  tripDestination,
   isFirst,
   isLast,
   isPastSchedule = false,
@@ -45,6 +48,23 @@ export const ActivityCard: React.FC<ActivityCardProps> = ({
   const { t, lang, formatMoney } = useApp();
   const hasCoords = typeof activity.lat === 'number' && typeof activity.lng === 'number';
   const isCompleted = Boolean(activity.completed);
+  const cachedPhoto = getCachedPlacePhoto(activity.title, tripDestination);
+  const [fetchedPhoto, setFetchedPhoto] = useState<string | null>(null);
+  const [imgFailed, setImgFailed] = useState(false);
+
+  useEffect(() => {
+    if (activity.photoUrl || cachedPhoto !== undefined) return;
+    let cancelled = false;
+    void fetchPlacePhotoUrl(activity.title, tripDestination, activity.mapsUrl).then((url) => {
+      if (!cancelled) setFetchedPhoto(url);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [activity.title, activity.photoUrl, activity.mapsUrl, cachedPhoto, tripDestination]);
+
+  const resolvedAutoPhoto = cachedPhoto !== undefined ? cachedPhoto : fetchedPhoto;
+  const thumbUrl = !imgFailed ? activity.photoUrl || resolvedAutoPhoto : null;
 
   return (
     <m.div
@@ -160,19 +180,33 @@ export const ActivityCard: React.FC<ActivityCardProps> = ({
         </div>
       </div>
 
-      <h4
-        className={`text-sm font-bold mt-2 ${isCompleted ? 'line-through' : ''}`}
-        style={{ color: isCompleted ? 'var(--text-muted)' : 'var(--text-primary)' }}
-      >
-        {activity.title}
-      </h4>
-      <p
-        className="text-xs mt-1 flex items-center gap-1"
-        style={{ color: 'var(--text-muted)' }}
-      >
-        <MapPin className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-        <span className="truncate">{activity.location}</span>
-      </p>
+      <div className="mt-2 flex items-start justify-between gap-3">
+        <div className="min-w-0 flex-1">
+          <h4
+            className={`text-sm font-bold leading-snug ${isCompleted ? 'line-through' : ''}`}
+            style={{ color: isCompleted ? 'var(--text-muted)' : 'var(--text-primary)' }}
+          >
+            {activity.title}
+          </h4>
+          <p
+            className="text-xs mt-1 flex items-center gap-1"
+            style={{ color: 'var(--text-muted)' }}
+          >
+            <MapPin className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            <span className="truncate">{activity.location}</span>
+          </p>
+        </div>
+        {thumbUrl && (
+          <img
+            src={thumbUrl}
+            alt={activity.title}
+            loading="lazy"
+            onError={() => setImgFailed(true)}
+            className="w-14 h-14 rounded-[var(--radius-md)] object-cover shrink-0 border"
+            style={{ borderColor: 'var(--border-subtle)' }}
+          />
+        )}
+      </div>
 
       {activity.notes && (
         <p

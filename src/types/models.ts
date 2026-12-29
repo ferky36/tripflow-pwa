@@ -39,6 +39,7 @@ export interface Activity {
   category: ActivityCategory;
   location: string;
   mapsUrl?: string;
+  photoUrl?: string;
   lat?: number;
   lng?: number;
   estimatedCost: number; // IDR base

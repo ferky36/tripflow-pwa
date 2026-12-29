@@ -1,8 +1,13 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Trash2 } from 'lucide-react';
+import { Camera, Loader2, Trash2, X } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import type { Activity, ActivityCategory } from '../../types/models';
 import { parseGoogleMapsInput, resolveGoogleMapsShortUrl } from '../../utils/geoUtils';
+import {
+  compressCoverPhotoToDataUrl,
+  fetchPlacePhotoUrl,
+  getCachedPlacePhoto,
+} from '../../utils/placePhoto';
 import { BottomSheet } from '../BottomSheet';
 import { AppButton, CurrencyInput, FormField } from '../ui';
 import { MapsPinField } from './MapsPinField';
@@ -15,6 +20,7 @@ export interface ActivitySubmitPayload {
   category: ActivityCategory;
   location: string;
   mapsUrl?: string;
+  photoUrl?: string;
   estimatedCost: number;
   notes: string;
   lat?: number;
@@ -53,10 +59,61 @@ export const ActivityFormSheet: React.FC<ActivityFormSheetProps> = ({
     editingActivity?.estimatedCost ? String(editingActivity.estimatedCost) : ''
   );
   const [notes, setNotes] = useState(editingActivity?.notes ?? '');
+  const [photoUrl, setPhotoUrl] = useState(editingActivity?.photoUrl ?? '');
+  const [autoPhotoUrl, setAutoPhotoUrl] = useState<string | null>(null);
+  const [fetchingPhoto, setFetchingPhoto] = useState(false);
+  const [heroImgFailed, setHeroImgFailed] = useState(false);
   const [resolvingLink, setResolvingLink] = useState(false);
   const [resolveFailed, setResolveFailed] = useState(false);
   const [saving, setSaving] = useState(false);
   const resolveSeqRef = useRef(0);
+  const photoInputRef = useRef<HTMLInputElement | null>(null);
+
+  const photoQuery = (location.trim() || title.trim()).trim();
+  const cachedAutoPhoto = photoQuery ? getCachedPlacePhoto(photoQuery, destination) : undefined;
+
+  useEffect(() => {
+    if (!open || photoUrl) return;
+    if (!photoQuery && !mapsUrlInput.trim()) return;
+    if (cachedAutoPhoto !== undefined) return;
+
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      setFetchingPhoto(true);
+      void fetchPlacePhotoUrl(photoQuery, destination, mapsUrlInput.trim() || undefined)
+        .then((url) => {
+          if (!cancelled) {
+            setAutoPhotoUrl(url);
+            setHeroImgFailed(false);
+          }
+        })
+        .finally(() => {
+          if (!cancelled) setFetchingPhoto(false);
+        });
+    }, 350);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [open, photoUrl, photoQuery, destination, mapsUrlInput, cachedAutoPhoto]);
+
+  const effectiveHeroPhoto = !heroImgFailed
+    ? photoUrl || (cachedAutoPhoto !== undefined ? cachedAutoPhoto : autoPhotoUrl) || null
+    : null;
+
+  const handleUploadPhoto = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const dataUrl = await compressCoverPhotoToDataUrl(file);
+      setPhotoUrl(dataUrl);
+      setHeroImgFailed(false);
+    } catch {
+      showToast(lang === 'id' ? 'Gagal memuat foto' : 'Failed to load photo', 'warning');
+    }
+  };
 
   const applyMapsLink = async (raw: string, silent = false): Promise<{ lat: number; lng: number } | null> => {
     setMapsUrlInput(raw);
@@ -195,6 +252,7 @@ export const ActivityFormSheet: React.FC<ActivityFormSheetProps> = ({
         category,
         location: location.trim() || destination,
         mapsUrl: cleanMapsUrl || undefined,
+        photoUrl: photoUrl.trim() || undefined,
         estimatedCost: Math.max(0, Number(cost) || 0),
         notes: notes.trim(),
         lat: finalCoords?.lat,
@@ -234,6 +292,85 @@ export const ActivityFormSheet: React.FC<ActivityFormSheetProps> = ({
       }
     >
       <div className="space-y-3.5 pt-1">
+        {/* Hero Cover Photo Banner */}
+        <div
+          className="relative h-36 rounded-[var(--radius-lg)] overflow-hidden flex flex-col justify-between p-3 text-white"
+          style={{
+            background: 'linear-gradient(135deg, #0F766E 0%, #0D9488 68%, #14B8A6 100%)',
+          }}
+        >
+          <input
+            ref={photoInputRef}
+            type="file"
+            accept="image/*"
+            className="hidden"
+            onChange={(e) => void handleUploadPhoto(e)}
+          />
+          {effectiveHeroPhoto && (
+            <>
+              <img
+                src={effectiveHeroPhoto}
+                alt={title || location || destination}
+                onError={() => setHeroImgFailed(true)}
+                className="absolute inset-0 w-full h-full object-cover pointer-events-none select-none"
+              />
+              <div
+                aria-hidden="true"
+                className="absolute inset-0 pointer-events-none"
+                style={{
+                  background:
+                    'linear-gradient(180deg, rgba(6, 28, 30, 0.22) 0%, rgba(6, 28, 30, 0.82) 100%)',
+                }}
+              />
+            </>
+          )}
+
+          {/* Top Row: Category pill + Loading / Clear custom photo */}
+          <div className="relative z-10 flex items-center justify-between gap-2">
+            <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-black/35 backdrop-blur-xs">
+              {category}
+            </span>
+            <div className="flex items-center gap-1.5">
+              {fetchingPhoto && (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-black/35">
+                  <Loader2 className="w-3 h-3 animate-spin" aria-hidden="true" />
+                  <span>{lang === 'id' ? 'Cari foto...' : 'Finding photo...'}</span>
+                </span>
+              )}
+              {photoUrl && (
+                <button
+                  type="button"
+                  onClick={() => setPhotoUrl('')}
+                  aria-label={lang === 'id' ? 'Reset ke foto otomatis' : 'Reset to auto photo'}
+                  className="w-7 h-7 rounded-full bg-black/45 hover:bg-black/60 flex items-center justify-center cursor-pointer transition-colors"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* Bottom Row: Place preview title + Change Photo button */}
+          <div className="relative z-10 flex items-end justify-between gap-2">
+            <div className="min-w-0 flex-1">
+              <p className="text-sm font-bold leading-snug truncate">
+                {title.trim() || location.trim() || destination}
+              </p>
+              {location.trim() && title.trim() && location.trim() !== title.trim() && (
+                <p className="text-[11px] text-white/85 truncate">{location.trim()}</p>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={() => photoInputRef.current?.click()}
+              className="shrink-0 h-8 px-2.5 rounded-[var(--radius-sm)] bg-black/45 hover:bg-black/60 backdrop-blur-xs text-[11px] font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+            >
+              <Camera className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>{lang === 'id' ? 'Ganti Foto' : 'Change Photo'}</span>
+            </button>
+          </div>
+        </div>
+
         <FormField label={t('activityTitle')} required>
           <input
             type="text"

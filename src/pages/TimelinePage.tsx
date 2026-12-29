@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { AnimatePresence, m } from 'motion/react';
 import { getStaggerTransition } from '../motion/presets';
-import { Calendar, CalendarPlus, Car, Map as MapIcon, Plus, Route, Ticket, Trash2 } from 'lucide-react';
+import { Calendar, CalendarPlus, Car, CheckCircle2, ChevronDown, Plus, Route, Trash2 } from 'lucide-react';
 import { db } from '../db/database';
 import { useApp } from '../context/AppContext';
 import type { Activity, TabId, Trip } from '../types/models';
@@ -21,6 +21,7 @@ import {
 import { optimizeDayRouteOrder, type RouteSlotPatch } from '../utils/routeOptimizer';
 import { AppButton, ConfirmationDialog, EmptyState, IconButton, Snackbar } from '../components/ui';
 import { ActivityCard } from '../components/timeline/ActivityCard';
+import { ActiveTripHero } from '../components/timeline/ActiveTripHero';
 import {
   ActivityFormSheet,
   type ActivitySubmitPayload,
@@ -36,11 +37,17 @@ import { mapActivityCategoryToExpenseCategory } from '../utils/budgetAnalytics';
 interface TimelinePageProps {
   trip: Trip;
   onNavigateTab: (tab: TabId) => void;
+  onOpenRouteForActivity?: (activity: Activity) => void;
 }
 
-export const TimelinePage: React.FC<TimelinePageProps> = ({ trip, onNavigateTab }) => {
+export const TimelinePage: React.FC<TimelinePageProps> = ({
+  trip,
+  onNavigateTab,
+  onOpenRouteForActivity,
+}) => {
   const { t, formatMoney, showToast, lang } = useApp();
   const [selectedDay, setSelectedDay] = useState(1); // 0 = All Days
+  const [expandedCompletedDays, setExpandedCompletedDays] = useState<Record<number, boolean>>({});
   const [sheetOpen, setSheetOpen] = useState(false);
   const [sheetSession, setSheetSession] = useState(0);
   const [editingActivity, setEditingActivity] = useState<Activity | null>(null);
@@ -131,7 +138,7 @@ export const TimelinePage: React.FC<TimelinePageProps> = ({ trip, onNavigateTab 
     };
   }, [dayActivities, safeSelectedDay]);
 
-  const focusActivity = dayActivities[0] ?? activities[0] ?? null;
+  const heroActivities = dayActivities.length > 0 ? dayActivities : activities;
   const dayTotalCost = dayActivities.reduce((sum, a) => sum + (a.estimatedCost || 0), 0);
   const completedInDayCount = dayActivities.filter((a) => a.completed).length;
   const daysArray = Array.from({ length: Math.max(1, trip.daysCount) }, (_, i) => i + 1);
@@ -380,48 +387,20 @@ export const TimelinePage: React.FC<TimelinePageProps> = ({ trip, onNavigateTab 
 
   return (
     <div className="screen-animate px-4 pt-3.5 space-y-4">
-      {/* Active Trip Focus Card */}
-      {focusActivity && (
-        <div
-          className="rounded-[var(--radius-lg)] p-4 text-white"
-          style={{
-            background: 'linear-gradient(135deg, #0F766E 0%, #0D9488 70%, #14B8A6 100%)',
-            boxShadow: 'var(--shadow-md)',
-          }}
-        >
-          <div className="flex items-center justify-between gap-2 mb-2">
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-white/20">
-              <span className="w-1.5 h-1.5 rounded-full bg-amber-300" />
-              {t('activeTripNow')}
-            </span>
-            <span className="text-xs font-bold tabular-nums-strict bg-black/20 px-2 py-0.5 rounded-lg">
-              {focusActivity.time}
-            </span>
-          </div>
-          <h2 className="text-base font-bold leading-snug">{focusActivity.title}</h2>
-          <p className="text-xs text-teal-50/90 mt-0.5 truncate">
-            {focusActivity.time} • {focusActivity.location}
-          </p>
-          <div className="flex items-center gap-2 mt-3.5">
-            <button
-              type="button"
-              onClick={() => onNavigateTab('map')}
-              className="flex-1 h-10 px-3 rounded-[var(--radius-md)] bg-white text-teal-900 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer active:scale-[0.98] transition-transform"
-            >
-              <MapIcon className="w-3.5 h-3.5" />
-              <span>{t('openRoute')}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => onNavigateTab('docs')}
-              className="h-10 px-3.5 rounded-[var(--radius-md)] bg-white/20 text-white text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer active:scale-[0.98] transition-transform"
-            >
-              <Ticket className="w-3.5 h-3.5" />
-              <span>{t('tickets')}</span>
-            </button>
-          </div>
-        </div>
-      )}
+      {/* Smart Active Trip Focus Card (auto-skips visited/past + Prev/Next) */}
+      <ActiveTripHero
+        activities={heroActivities}
+        tripStartDate={trip.startDate}
+        tripDestination={trip.destination}
+        onOpenRoute={(act) => {
+          if (onOpenRouteForActivity) {
+            onOpenRouteForActivity(act);
+          } else {
+            onNavigateTab('map');
+          }
+        }}
+        onOpenTickets={() => onNavigateTab('docs')}
+      />
 
       {/* Horizontal Day Switcher (All Days + Day 1..N + Add Day) */}
       <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
@@ -565,6 +544,133 @@ export const TimelinePage: React.FC<TimelinePageProps> = ({ trip, onNavigateTab 
             if (groupItems.length === 0) return null;
             const groupEst = groupItems.reduce((s, a) => s + (a.estimatedCost || 0), 0);
             const dateLabel = getDayDateLabel(dayNum);
+            const isDayAllCompleted = groupItems.every((a) => Boolean(a.completed));
+            const isExpanded = Boolean(expandedCompletedDays[dayNum]);
+
+            const renderDayItems = () => (
+              <AnimatePresence initial={false}>
+                {groupItems.map((act, idx) => {
+                  const nextAct = idx < groupItems.length - 1 ? groupItems[idx + 1] : undefined;
+                  const leg = nextAct ? legMetrics.get(makeLegKey(act.id, nextAct.id)) : undefined;
+                  return (
+                    <m.div
+                      key={`all-${dayNum}-${act.id}`}
+                      initial={{ opacity: 0, y: 8 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      transition={getStaggerTransition(idx)}
+                      className="space-y-2"
+                    >
+                      <ActivityCard
+                        activity={act}
+                        tripDestination={trip.destination}
+                        isFirst={idx === 0}
+                        isLast={idx === groupItems.length - 1}
+                        isPastSchedule={
+                          !act.completed &&
+                          isActivityPastSchedule(trip.startDate, act.dayNumber, act.time)
+                        }
+                        actualSpent={act.id !== undefined ? actualByActivityId.get(act.id) ?? 0 : 0}
+                        onToggleComplete={handleToggleComplete}
+                        onLogExpense={openLogExpenseForActivity}
+                        onEdit={openEditSheet}
+                        onReorder={(delta) => handleReorder(idx, delta, groupItems)}
+                        onMoveDay={openMoveSheet}
+                        onOpenMaps={openGoogleMaps}
+                      />
+                      {leg && (
+                        <div className="flex items-center justify-center">
+                          <span
+                            className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-medium tabular-nums-strict"
+                            style={{
+                              background: 'var(--bg-subtle)',
+                              color: 'var(--text-secondary)',
+                            }}
+                          >
+                            <Car className="w-3 h-3 shrink-0" aria-hidden="true" />
+                            <span>{formatLegMetric(leg, lang)}</span>
+                          </span>
+                        </div>
+                      )}
+                    </m.div>
+                  );
+                })}
+              </AnimatePresence>
+            );
+
+            if (isDayAllCompleted) {
+              return (
+                <div key={dayNum}>
+                  <button
+                    type="button"
+                    aria-expanded={isExpanded}
+                    onClick={() =>
+                      setExpandedCompletedDays((prev) => ({ ...prev, [dayNum]: !prev[dayNum] }))
+                    }
+                    className="w-full min-h-[52px] px-3.5 py-2.5 rounded-[var(--radius-lg)] border flex items-center justify-between gap-2 text-left cursor-pointer transition-all active:scale-[0.99] focus-ring-visible"
+                    style={{
+                      background: 'var(--bg-surface)',
+                      borderColor: 'var(--border-subtle)',
+                      boxShadow: 'var(--shadow-sm)',
+                    }}
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <CheckCircle2
+                        className="w-4 h-4 shrink-0"
+                        style={{ color: 'var(--status-success)' }}
+                        aria-hidden="true"
+                      />
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span
+                            className="text-xs font-bold"
+                            style={{ color: 'var(--text-primary)' }}
+                          >
+                            {t('dayLabel')} {dayNum}
+                            {dateLabel ? ` • ${dateLabel}` : ''}
+                          </span>
+                          <span
+                            className="px-1.5 py-0.5 rounded-[var(--radius-sm)] text-[10px] font-semibold"
+                            style={{
+                              background: 'var(--status-success-soft)',
+                              color: 'var(--status-success)',
+                            }}
+                          >
+                            {lang === 'id' ? 'Selesai' : 'Completed'}
+                          </span>
+                        </div>
+                        <p
+                          className="text-[11px] mt-0.5 tabular-nums-strict truncate"
+                          style={{ color: 'var(--text-muted)' }}
+                        >
+                          {groupItems.length} {lang === 'id' ? 'aktivitas' : 'stops'} • Est.{' '}
+                          {formatMoney(groupEst)}
+                        </p>
+                      </div>
+                    </div>
+                    <ChevronDown
+                      className={`w-4 h-4 shrink-0 transition-transform duration-200 ${
+                        isExpanded ? 'rotate-180' : ''
+                      }`}
+                      style={{ color: 'var(--text-muted)' }}
+                      aria-hidden="true"
+                    />
+                  </button>
+
+                  <div
+                    className={`grid transition-[grid-template-rows,opacity] duration-250 ease-out ${
+                      isExpanded
+                        ? 'grid-rows-[1fr] opacity-100 mt-2.5'
+                        : 'grid-rows-[0fr] opacity-0 pointer-events-none'
+                    }`}
+                  >
+                    <div className="overflow-hidden min-h-0 space-y-2.5">
+                      {renderDayItems()}
+                    </div>
+                  </div>
+                </div>
+              );
+            }
+
             return (
               <div key={dayNum} className="space-y-2.5">
                 <div className="flex items-center justify-between gap-2 px-0.5 pt-1">
@@ -580,52 +686,7 @@ export const TimelinePage: React.FC<TimelinePageProps> = ({ trip, onNavigateTab 
                     {formatMoney(groupEst)}
                   </span>
                 </div>
-                <AnimatePresence initial={false}>
-                  {groupItems.map((act, idx) => {
-                    const nextAct = idx < groupItems.length - 1 ? groupItems[idx + 1] : undefined;
-                    const leg = nextAct ? legMetrics.get(makeLegKey(act.id, nextAct.id)) : undefined;
-                    return (
-                      <m.div
-                        key={`all-${dayNum}-${act.id}`}
-                        initial={{ opacity: 0, y: 8 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        transition={getStaggerTransition(idx)}
-                        className="space-y-2"
-                      >
-                        <ActivityCard
-                          activity={act}
-                          isFirst={idx === 0}
-                          isLast={idx === groupItems.length - 1}
-                          isPastSchedule={
-                            !act.completed &&
-                            isActivityPastSchedule(trip.startDate, act.dayNumber, act.time)
-                          }
-                          actualSpent={act.id !== undefined ? actualByActivityId.get(act.id) ?? 0 : 0}
-                          onToggleComplete={handleToggleComplete}
-                          onLogExpense={openLogExpenseForActivity}
-                          onEdit={openEditSheet}
-                          onReorder={(delta) => handleReorder(idx, delta, groupItems)}
-                          onMoveDay={openMoveSheet}
-                          onOpenMaps={openGoogleMaps}
-                        />
-                        {leg && (
-                          <div className="flex items-center justify-center">
-                            <span
-                              className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-medium tabular-nums-strict"
-                              style={{
-                                background: 'var(--bg-subtle)',
-                                color: 'var(--text-secondary)',
-                              }}
-                            >
-                              <Car className="w-3 h-3 shrink-0" aria-hidden="true" />
-                              <span>{formatLegMetric(leg, lang)}</span>
-                            </span>
-                          </div>
-                        )}
-                      </m.div>
-                    );
-                  })}
-                </AnimatePresence>
+                {renderDayItems()}
               </div>
             );
           })}
@@ -646,6 +707,7 @@ export const TimelinePage: React.FC<TimelinePageProps> = ({ trip, onNavigateTab 
                 >
                   <ActivityCard
                     activity={act}
+                    tripDestination={trip.destination}
                     isFirst={idx === 0}
                     isLast={idx === dayActivities.length - 1}
                     isPastSchedule={

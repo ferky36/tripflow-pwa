@@ -26,15 +26,24 @@ import { RouteStopList } from '../components/map/RouteStopList';
 
 const OSM_TILE_URL = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
 
+export interface MapFocusTarget {
+  dayNumber: number;
+  activityId?: number;
+  seq: number;
+}
+
 interface MapPageProps {
   trip: Trip;
+  focusTarget?: MapFocusTarget | null;
   onNavigateTab?: (tab: TabId) => void;
 }
 
-export const MapPage: React.FC<MapPageProps> = ({ trip, onNavigateTab }) => {
+export const MapPage: React.FC<MapPageProps> = ({ trip, focusTarget, onNavigateTab }) => {
   const { t, lang, showToast } = useApp();
-  const [dayFilter, setDayFilter] = useState<number>(0); // 0 = all days
-  const [selectedId, setSelectedId] = useState<number | null>(null);
+  const [dayFilter, setDayFilter] = useState<number>(() => focusTarget?.dayNumber ?? 0); // 0 = all days
+  const [selectedId, setSelectedId] = useState<number | null>(() => focusTarget?.activityId ?? null);
+  const appliedFocusSeqRef = useRef<number>(focusTarget?.seq ?? 0);
+  const pendingCenterActivityIdRef = useRef<number | null>(focusTarget?.activityId ?? null);
   const [mapExpanded, setMapExpanded] = useState(false);
   const [routeUndoSnapshot, setRouteUndoSnapshot] = useState<{
     savedKm: number;
@@ -68,6 +77,15 @@ export const MapPage: React.FC<MapPageProps> = ({ trip, onNavigateTab }) => {
       iconAnchor: [half, half],
     });
   };
+
+  // Apply external focus target (e.g. when tapping "Open Route" on Active Trip Hero)
+  useEffect(() => {
+    if (!focusTarget || focusTarget.seq === appliedFocusSeqRef.current) return;
+    appliedFocusSeqRef.current = focusTarget.seq;
+    setDayFilter(focusTarget.dayNumber);
+    setSelectedId(focusTarget.activityId ?? null);
+    pendingCenterActivityIdRef.current = focusTarget.activityId ?? null;
+  }, [focusTarget]);
 
   const activitiesQuery = useLiveQuery(async () => {
     if (!trip.id) return [];
@@ -301,6 +319,19 @@ export const MapPage: React.FC<MapPageProps> = ({ trip, onNavigateTab }) => {
     const frame = requestAnimationFrame(() => {
       if (mapInstanceRef.current !== map) return;
       map.invalidateSize();
+
+      const focusActId = pendingCenterActivityIdRef.current;
+      if (focusActId !== null) {
+        const targetAct = filteredActivities.find(
+          (a) => a.id === focusActId && typeof a.lat === 'number' && typeof a.lng === 'number'
+        );
+        if (targetAct && typeof targetAct.lat === 'number' && typeof targetAct.lng === 'number') {
+          pendingCenterActivityIdRef.current = null;
+          map.setView([targetAct.lat, targetAct.lng], 15);
+          return;
+        }
+      }
+
       if (allLatLngs.length === 1) {
         map.setView(allLatLngs[0], 15);
       } else if (allLatLngs.length > 1) {
