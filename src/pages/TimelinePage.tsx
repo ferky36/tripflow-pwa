@@ -6,7 +6,7 @@ import { Calendar, CalendarPlus, Car, CheckCircle2, ChevronDown, Plus, Route, Tr
 import { db } from '../db/database';
 import { useApp } from '../context/AppContext';
 import type { Activity, TabId, Trip } from '../types/models';
-import { triggerHapticLight } from '../platform/safeArea';
+import { SAFE_AREA_TOP, triggerHapticLight } from '../platform/safeArea';
 import {
   computeChronologicalOrder,
   computeSwapWithTime,
@@ -15,6 +15,7 @@ import {
 import {
   fetchHybridDayLegs,
   formatLegMetric,
+  getDayColor,
   makeLegKey,
   type RouteLegMetric,
 } from '../utils/routeMetrics';
@@ -724,13 +725,23 @@ export const TimelinePage: React.FC<TimelinePageProps> = ({
 
             return (
               <div key={dayNum} className="space-y-2.5">
-                <div className="flex items-center justify-between gap-2 px-0.5 pt-1">
-                  <span className="text-xs font-bold" style={{ color: 'var(--text-primary)' }}>
-                    {t('dayLabel')} {dayNum}
-                    {dateLabel ? ` • ${dateLabel}` : ''}
-                  </span>
+                <div
+                  className="sticky z-[15] -mx-4 px-4 py-2 border-y surface-glass flex items-center justify-between gap-2"
+                  style={{ top: `calc(61px + ${SAFE_AREA_TOP})` }}
+                >
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span
+                      className="w-2.5 h-2.5 rounded-full shrink-0"
+                      style={{ background: getDayColor(dayNum) }}
+                      aria-hidden="true"
+                    />
+                    <span className="text-xs font-bold truncate" style={{ color: 'var(--text-primary)' }}>
+                      {t('dayLabel')} {dayNum}
+                      {dateLabel ? ` • ${dateLabel}` : ''}
+                    </span>
+                  </div>
                   <span
-                    className="text-[11px] font-semibold tabular-nums-strict"
+                    className="text-[11px] font-semibold tabular-nums-strict shrink-0"
                     style={{ color: 'var(--text-muted)' }}
                   >
                     {groupItems.length} {lang === 'id' ? 'aktivitas' : 'stops'} • Est.{' '}

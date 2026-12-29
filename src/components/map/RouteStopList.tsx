@@ -76,7 +76,7 @@ export const RouteStopList: React.FC<RouteStopListProps> = ({
         return (
           <div key={group.dayNumber} className="space-y-2">
             {showDayHeaders && (
-              <div className="flex items-center justify-between gap-2 pt-1">
+              <div className="sticky top-0 z-10 -mx-4 px-4 py-2 border-y surface-glass flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2 min-w-0 flex-wrap">
                   <span
                     className="w-2.5 h-2.5 rounded-full shrink-0"

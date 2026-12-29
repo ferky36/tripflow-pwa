@@ -20,11 +20,17 @@ const BAD_STORED_PHOTO_PATTERNS = [
   '_in_indonesia',
 ];
 
+export const PHOTO_DISABLED_SENTINEL = 'none';
+
+export function isPhotoDisabled(url?: string | null): boolean {
+  return url === PHOTO_DISABLED_SENTINEL;
+}
+
 /**
  * Rejects previously cached non-photo assets (SVG emblems, coats of arms, locator maps).
  */
 export function isValidDisplayPhotoUrl(url?: string | null): boolean {
-  if (!url) return false;
+  if (!url || url === PHOTO_DISABLED_SENTINEL) return false;
   if (url.startsWith('data:image/')) return true;
   if (!url.startsWith('https://')) return false;
   const lower = url.toLowerCase();
@@ -160,10 +166,17 @@ export async function resolveAndPersistActivityPhoto(
   dest?: string,
   mapsUrl?: string
 ): Promise<string | null> {
+  try {
+    const existing = await db.activities.get(activityId);
+    if (!existing || isPhotoDisabled(existing.photoUrl)) return null;
+  } catch {
+    return null;
+  }
+
   const url = await fetchPlacePhotoUrl(query, dest, mapsUrl);
   try {
     const existing = await db.activities.get(activityId);
-    if (!existing) return url;
+    if (!existing || isPhotoDisabled(existing.photoUrl)) return null;
     const hasGoodExisting = isValidDisplayPhotoUrl(existing.photoUrl);
     if (!hasGoodExisting) {
       await db.activities.update(activityId, { photoUrl: url ?? undefined });

@@ -15,6 +15,7 @@ import type { Activity } from '../../types/models';
 import { MOTION_EASE } from '../../motion/presets';
 import {
   getCachedPlacePhoto,
+  isPhotoDisabled,
   isValidDisplayPhotoUrl,
   pickPhotoQuery,
   resolveAndPersistActivityPhoto,
@@ -53,16 +54,19 @@ export const ActivityCard: React.FC<ActivityCardProps> = ({
   const { t, lang, formatMoney } = useApp();
   const hasCoords = typeof activity.lat === 'number' && typeof activity.lng === 'number';
   const isCompleted = Boolean(activity.completed);
+  const photoDisabled = isPhotoDisabled(activity.photoUrl);
   const lookupText = pickPhotoQuery(activity.title, activity.location);
   const validStoredPhoto = isValidDisplayPhotoUrl(activity.photoUrl) ? activity.photoUrl : null;
-  const cachedPhoto = getCachedPlacePhoto(lookupText, tripDestination);
+  const cachedPhoto = photoDisabled ? null : getCachedPlacePhoto(lookupText, tripDestination);
   const [fetchedPhoto, setFetchedPhoto] = useState<string | null>(null);
   const [fetchingPhoto, setFetchingPhoto] = useState(false);
   const [loadedUrl, setLoadedUrl] = useState<string | null>(null);
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
 
   useEffect(() => {
-    if (validStoredPhoto || activity.id === undefined || cachedPhoto !== undefined) return;
+    if (photoDisabled || validStoredPhoto || activity.id === undefined || cachedPhoto !== undefined) {
+      return;
+    }
     let cancelled = false;
     const timer = window.setTimeout(() => {
       setFetchingPhoto(true);
@@ -83,10 +87,14 @@ export const ActivityCard: React.FC<ActivityCardProps> = ({
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [activity.id, validStoredPhoto, activity.mapsUrl, lookupText, cachedPhoto, tripDestination]);
+  }, [activity.id, photoDisabled, validStoredPhoto, activity.mapsUrl, lookupText, cachedPhoto, tripDestination]);
 
-  const resolvedAutoPhoto = cachedPhoto !== undefined ? cachedPhoto : fetchedPhoto;
-  const candidateThumb = validStoredPhoto || resolvedAutoPhoto || null;
+  const resolvedAutoPhoto = photoDisabled
+    ? null
+    : cachedPhoto !== undefined
+      ? cachedPhoto
+      : fetchedPhoto;
+  const candidateThumb = photoDisabled ? null : validStoredPhoto || resolvedAutoPhoto || null;
   const thumbUrl = candidateThumb && candidateThumb !== failedUrl ? candidateThumb : null;
   const isThumbLoaded = Boolean(thumbUrl && (thumbUrl.startsWith('data:') || loadedUrl === thumbUrl));
   const showThumbSlot = Boolean(thumbUrl) || fetchingPhoto;

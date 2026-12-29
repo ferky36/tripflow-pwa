@@ -7,7 +7,9 @@ import {
   compressCoverPhotoToDataUrl,
   fetchPlacePhotoUrl,
   getCachedPlacePhoto,
+  isPhotoDisabled,
   isValidDisplayPhotoUrl,
+  PHOTO_DISABLED_SENTINEL,
   pickPhotoQuery,
 } from '../../utils/placePhoto';
 import { BottomSheet } from '../BottomSheet';
@@ -57,14 +59,19 @@ export const ActivityFormSheet: React.FC<ActivityFormSheetProps> = ({
       ? { lat: editingActivity.lat, lng: editingActivity.lng }
       : null
   );
+  const [pinUpdatedInSession, setPinUpdatedInSession] = useState(false);
   const [cost, setCost] = useState(
     editingActivity?.estimatedCost ? String(editingActivity.estimatedCost) : ''
   );
   const [notes, setNotes] = useState(editingActivity?.notes ?? '');
+  const [photoCleared, setPhotoCleared] = useState(() =>
+    isPhotoDisabled(editingActivity?.photoUrl)
+  );
   const [photoUrl, setPhotoUrl] = useState(() =>
     isValidDisplayPhotoUrl(editingActivity?.photoUrl) ? editingActivity?.photoUrl ?? '' : ''
   );
   const [autoPhotoUrl, setAutoPhotoUrl] = useState<string | null>(() => {
+    if (isPhotoDisabled(editingActivity?.photoUrl)) return null;
     if (isValidDisplayPhotoUrl(editingActivity?.photoUrl)) return null;
     const q = pickPhotoQuery(editingActivity?.title, editingActivity?.location);
     return q ? getCachedPlacePhoto(q, destination) ?? null : null;
@@ -87,7 +94,7 @@ export const ActivityFormSheet: React.FC<ActivityFormSheetProps> = ({
     targetMapsUrl?: string,
     forceRefresh = false
   ) => {
-    if (photoUrl && !forceRefresh) return;
+    if ((photoUrl || photoCleared) && !forceRefresh) return;
     const cleanQ = queryText.trim();
     if (cleanQ.length < 2 && !targetMapsUrl) return;
 
@@ -95,6 +102,7 @@ export const ActivityFormSheet: React.FC<ActivityFormSheetProps> = ({
     try {
       const url = await fetchPlacePhotoUrl(cleanQ, destination, targetMapsUrl, forceRefresh);
       if (url) {
+        setPhotoCleared(false);
         setAutoPhotoUrl(url);
         setHeroImgFailed(false);
       } else if (forceRefresh) {
@@ -108,7 +116,8 @@ export const ActivityFormSheet: React.FC<ActivityFormSheetProps> = ({
     }
   };
 
-  const effectiveHeroPhoto = !heroImgFailed ? photoUrl || autoPhotoUrl || null : null;
+  const effectiveHeroPhoto =
+    !photoCleared && !heroImgFailed ? photoUrl || autoPhotoUrl || null : null;
   const isHeroLoaded = Boolean(
     effectiveHeroPhoto &&
       (effectiveHeroPhoto.startsWith('data:') || loadedHeroUrl === effectiveHeroPhoto)
@@ -120,6 +129,7 @@ export const ActivityFormSheet: React.FC<ActivityFormSheetProps> = ({
     if (!file) return;
     try {
       const dataUrl = await compressCoverPhotoToDataUrl(file);
+      setPhotoCleared(false);
       setPhotoUrl(dataUrl);
       setHeroImgFailed(false);
     } catch {
@@ -145,6 +155,7 @@ export const ActivityFormSheet: React.FC<ActivityFormSheetProps> = ({
       resolveSeqRef.current += 1;
       setResolvingLink(false);
       setCoords(parsed.coords);
+      setPinUpdatedInSession(true);
       if (!silent) {
         void triggerPhotoLookup(parsed.placeName || location.trim() || title.trim(), parsed.mapsUrl);
       }
@@ -161,6 +172,7 @@ export const ActivityFormSheet: React.FC<ActivityFormSheetProps> = ({
         if (resolved) {
           const nextCoords = { lat: resolved.lat, lng: resolved.lng };
           setCoords(nextCoords);
+          setPinUpdatedInSession(true);
           if (resolved.placeName && !location.trim()) setLocation(resolved.placeName);
           if (resolved.placeName && !title.trim()) setTitle(resolved.placeName);
           if (!silent) {
@@ -273,7 +285,9 @@ export const ActivityFormSheet: React.FC<ActivityFormSheetProps> = ({
         category,
         location: location.trim() || destination,
         mapsUrl: cleanMapsUrl || undefined,
-        photoUrl: (photoUrl.trim() || autoPhotoUrl || '').trim() || undefined,
+        photoUrl: photoCleared
+          ? PHOTO_DISABLED_SENTINEL
+          : (photoUrl.trim() || autoPhotoUrl || '').trim() || undefined,
         estimatedCost: Math.max(0, Number(cost) || 0),
         notes: notes.trim(),
         lat: finalCoords?.lat,
@@ -369,11 +383,15 @@ export const ActivityFormSheet: React.FC<ActivityFormSheetProps> = ({
                   <span>{lang === 'id' ? 'Cari foto...' : 'Finding photo...'}</span>
                 </span>
               )}
-              {photoUrl && (
+              {effectiveHeroPhoto && (
                 <button
                   type="button"
-                  onClick={() => setPhotoUrl('')}
-                  aria-label={lang === 'id' ? 'Reset ke foto otomatis' : 'Reset to auto photo'}
+                  onClick={() => {
+                    setPhotoUrl('');
+                    setAutoPhotoUrl(null);
+                    setPhotoCleared(true);
+                  }}
+                  aria-label={lang === 'id' ? 'Hapus foto' : 'Remove photo'}
                   className="w-7 h-7 rounded-full bg-black/45 hover:bg-black/60 flex items-center justify-center cursor-pointer transition-colors"
                 >
                   <X className="w-3.5 h-3.5" />
@@ -476,12 +494,19 @@ export const ActivityFormSheet: React.FC<ActivityFormSheetProps> = ({
           destination={destination}
           hasCustomQuery={Boolean(location.trim() || title.trim())}
           mapsUrlInput={mapsUrlInput}
-          hasCoords={Boolean(coords)}
+          coords={coords}
+          pinStaleWarning={Boolean(
+            editingActivity &&
+              coords &&
+              !pinUpdatedInSession &&
+              location.trim().toLowerCase() !== (editingActivity.location ?? '').trim().toLowerCase()
+          )}
           resolvingLink={resolvingLink}
           resolveFailed={resolveFailed}
           onSelectPlace={(place) => {
             resolveSeqRef.current += 1;
             setCoords({ lat: place.lat, lng: place.lng });
+            setPinUpdatedInSession(true);
             setMapsUrlInput(place.mapsUrl);
             setResolvingLink(false);
             setResolveFailed(false);

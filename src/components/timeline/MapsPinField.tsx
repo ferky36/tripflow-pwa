@@ -17,7 +17,8 @@ interface MapsPinFieldProps {
   destination: string;
   hasCustomQuery: boolean;
   mapsUrlInput: string;
-  hasCoords: boolean;
+  coords: { lat: number; lng: number } | null;
+  pinStaleWarning?: boolean;
   resolvingLink: boolean;
   resolveFailed: boolean;
   onSelectPlace: (place: PlaceCandidate) => void;
@@ -33,7 +34,8 @@ export const MapsPinField: React.FC<MapsPinFieldProps> = ({
   destination,
   hasCustomQuery,
   mapsUrlInput,
-  hasCoords,
+  coords,
+  pinStaleWarning = false,
   resolvingLink,
   resolveFailed,
   onSelectPlace,
@@ -44,6 +46,7 @@ export const MapsPinField: React.FC<MapsPinFieldProps> = ({
   onRetryResolve,
 }) => {
   const { t, lang } = useApp();
+  const hasCoords = Boolean(coords);
   const [mode, setMode] = useState<'auto' | 'manual'>('auto');
   const [searching, setSearching] = useState(false);
   const [results, setResults] = useState<PlaceCandidate[]>([]);
@@ -159,6 +162,38 @@ export const MapsPinField: React.FC<MapsPinFieldProps> = ({
           </div>
         ) : null}
       </div>
+
+      {/* Transparent Pin Coordinate Preview + Stale Warning */}
+      {coords && (
+        <div
+          className="rounded-[var(--radius-sm)] px-2.5 py-1.5 flex items-center justify-between gap-2 text-[11px]"
+          style={{
+            background: pinStaleWarning ? 'var(--status-warning-soft)' : 'var(--bg-surface)',
+            border: `1px solid ${pinStaleWarning ? 'var(--status-warning)' : 'var(--border-subtle)'}`,
+          }}
+        >
+          <span
+            className="truncate tabular-nums-strict"
+            style={{ color: pinStaleWarning ? 'var(--status-warning)' : 'var(--text-secondary)' }}
+          >
+            {pinStaleWarning
+              ? lang === 'id'
+                ? 'Lokasi diubah — perbarui pin agar peta akurat'
+                : 'Location changed — update pin for accuracy'
+              : `${coords.lat.toFixed(5)}, ${coords.lng.toFixed(5)}`}
+          </span>
+          <a
+            href={`https://www.google.com/maps/search/?api=1&query=${coords.lat},${coords.lng}`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="font-semibold inline-flex items-center gap-0.5 shrink-0 hover:opacity-80"
+            style={{ color: 'var(--brand-primary)' }}
+          >
+            <span>{lang === 'id' ? 'Cek pin' : 'Check pin'}</span>
+            <ExternalLink className="w-3 h-3" aria-hidden="true" />
+          </a>
+        </div>
+      )}
 
       {/* 2-Mode Switcher: Auto Search vs Manual Paste Link */}
       <SegmentedControl

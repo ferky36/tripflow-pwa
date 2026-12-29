@@ -622,7 +622,7 @@ export const MapPage: React.FC<MapPageProps> = ({ trip, focusTarget, onNavigateT
       </div>
 
       {/* Independently Scrollable Bottom Pane: Distance Summary + Actions + Route Stops */}
-      <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain space-y-3 pt-2.5 pb-6 -mx-4 px-4">
+      <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain space-y-3 mt-2.5 pb-6 -mx-4 px-4">
         {/* Total Distance & Travel Time Summary (Per Day & Overall) */}
         {routeSummary.overall && (
           <div

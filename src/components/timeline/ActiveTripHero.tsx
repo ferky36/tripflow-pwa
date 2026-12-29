@@ -4,6 +4,7 @@ import { useApp } from '../../context/AppContext';
 import type { Activity } from '../../types/models';
 import {
   getCachedPlacePhoto,
+  isPhotoDisabled,
   isValidDisplayPhotoUrl,
   pickPhotoQuery,
   resolveAndPersistActivityPhoto,
@@ -77,12 +78,13 @@ export const ActiveTripHero: React.FC<ActiveTripHeroProps> = ({
   const photoLookupKey = activeActivity
     ? `${activePhotoQuery.toLowerCase()}|${tripDestination.trim().toLowerCase()}`
     : '';
+  const photoDisabled = isPhotoDisabled(activeActivity?.photoUrl);
   const validStoredPhoto = isValidDisplayPhotoUrl(activeActivity?.photoUrl)
     ? activeActivity?.photoUrl ?? null
     : null;
 
   useEffect(() => {
-    if (!activeActivity || validStoredPhoto || activeActivity.id === undefined) return;
+    if (!activeActivity || photoDisabled || validStoredPhoto || activeActivity.id === undefined) return;
     if (getCachedPlacePhoto(activePhotoQuery, tripDestination) !== undefined) return;
 
     let cancelled = false;
@@ -99,15 +101,16 @@ export const ActiveTripHero: React.FC<ActiveTripHeroProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [activeActivity, activePhotoQuery, photoLookupKey, tripDestination, validStoredPhoto]);
+  }, [activeActivity, activePhotoQuery, photoDisabled, photoLookupKey, tripDestination, validStoredPhoto]);
 
   if (!activeActivity) return null;
 
-  const cachedPhoto = getCachedPlacePhoto(activePhotoQuery, tripDestination);
-  const candidatePhoto =
-    validStoredPhoto ||
-    (cachedPhoto !== undefined ? cachedPhoto : resolvedPhotos[photoLookupKey]) ||
-    null;
+  const cachedPhoto = photoDisabled ? null : getCachedPlacePhoto(activePhotoQuery, tripDestination);
+  const candidatePhoto = photoDisabled
+    ? null
+    : validStoredPhoto ||
+      (cachedPhoto !== undefined ? cachedPhoto : resolvedPhotos[photoLookupKey]) ||
+      null;
   const heroPhotoUrl = candidatePhoto && candidatePhoto !== failedPhotoUrl ? candidatePhoto : null;
   const isHeroImgLoaded = Boolean(
     heroPhotoUrl && (heroPhotoUrl.startsWith('data:') || loadedPhotoUrl === heroPhotoUrl)
