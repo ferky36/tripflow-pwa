@@ -415,7 +415,7 @@ export const TimelinePage: React.FC<TimelinePageProps> = ({
     const query =
       act.lat && act.lng
         ? `${act.lat},${act.lng}`
-        : encodeURIComponent(`${act.title}, ${act.location}`);
+        : encodeURIComponent(act.location.trim() || act.title);
     window.open(`https://www.google.com/maps/search/?api=1&query=${query}`, '_blank', 'noopener');
   };
 
@@ -542,10 +542,7 @@ export const TimelinePage: React.FC<TimelinePageProps> = ({
 
       {/* 1-Tap Route Optimization Bar (shown when single day has >= 3 pinned stops) */}
       {safeSelectedDay > 0 && pinnedInDayCount >= 3 && (
-        <div
-          className="rounded-[var(--radius-md)] px-3 py-2 border flex items-center justify-between gap-2"
-          style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
-        >
+        <div className="surface-material-card rounded-[var(--radius-md)] px-3 py-2 border flex items-center justify-between gap-2">
           <span className="text-xs font-medium truncate" style={{ color: 'var(--text-secondary)' }}>
             {lang === 'id'
               ? `${pinnedInDayCount} titik ber-pin di hari ini`
@@ -642,12 +639,7 @@ export const TimelinePage: React.FC<TimelinePageProps> = ({
                     onClick={() =>
                       setExpandedCompletedDays((prev) => ({ ...prev, [dayNum]: !prev[dayNum] }))
                     }
-                    className="w-full min-h-[52px] px-3.5 py-2.5 rounded-[var(--radius-lg)] border flex items-center justify-between gap-2 text-left cursor-pointer transition-all active:scale-[0.99] focus-ring-visible"
-                    style={{
-                      background: 'var(--bg-surface)',
-                      borderColor: 'var(--border-subtle)',
-                      boxShadow: 'var(--shadow-sm)',
-                    }}
+                    className="surface-material-card w-full min-h-[52px] px-3.5 py-2.5 rounded-[var(--radius-lg)] border flex items-center justify-between gap-2 text-left cursor-pointer transition-[box-shadow,transform] duration-150 active:scale-[0.99] focus-ring-visible"
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
                       <CheckCircle2

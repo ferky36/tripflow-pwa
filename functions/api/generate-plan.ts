@@ -20,6 +20,8 @@ interface Env {
 
 interface PlanRequestBody {
   destination?: string;
+  origin?: string;
+  transportMode?: 'car' | 'public';
   days?: number;
   travelers?: number;
   style?: string;
@@ -39,10 +41,19 @@ interface RawAiActivity {
   notes?: string;
 }
 
+interface RawOriginTravel {
+  tollCost?: number;
+  fuelCost?: number;
+  ticketCost?: number;
+  distanceKm?: number;
+  summary?: string;
+}
+
 interface RawAiPlan {
   tripName?: string;
   activities?: RawAiActivity[];
   packingItems?: Array<{ text?: string; category?: string }>;
+  originTravel?: RawOriginTravel;
 }
 
 const GEMINI_MODEL = 'gemini-3.5-flash-lite';
@@ -84,7 +95,9 @@ function buildPrompt(
   travelers: number,
   style: string,
   lang: 'id' | 'en',
-  variationSeed: number
+  variationSeed: number,
+  origin?: string,
+  transportMode: 'car' | 'public' = 'car'
 ): string {
   const stopsPerDay = style === 'Santai & Healing' ? 2 : 3;
   const languageHint = lang === 'en' ? 'English' : 'Bahasa Indonesia';
@@ -93,17 +106,40 @@ function buildPrompt(
       ? `Provide an alternative fresh set of places (variation #${variationSeed + 1}), avoiding generic defaults.`
       : '';
 
+  const originInstruction =
+    origin && origin.length >= 2
+      ? transportMode === 'car'
+        ? [
+            `The travelers depart by private car from "${origin}" to "${destination}".`,
+            `Use Google Search to check the latest official toll road tariff (Golongan I) and road distance from "${origin}" to "${destination}".`,
+            'Include an "originTravel" object with ROUND-TRIP (PP) "tollCost" (IDR integer), ROUND-TRIP "fuelCost" (IDR integer, assuming ~12 km/L and latest Pertalite/Pertamax price), "ticketCost" (0 unless ferry/flight is required across islands/abroad, total for all travelers), one-way "distanceKm" (integer), and a concise 1-line "summary" in the requested language mentioning the toll route/distance.',
+          ].join(' ')
+        : [
+            `The travelers depart by train/bus/flight from "${origin}" to "${destination}".`,
+            `Use Google Search to check realistic ROUND-TRIP (PP) ticket prices for ${travelers} traveler(s).`,
+            'Include an "originTravel" object with "tollCost":0, "fuelCost":0, "ticketCost" (IDR integer total for all travelers), one-way "distanceKm" (integer), and a concise 1-line "summary" in the requested language.',
+          ].join(' ')
+      : '';
+
+  const schemaExample =
+    origin && origin.length >= 2
+      ? '{"tripName":"...","originTravel":{"tollCost":150000,"fuelCost":260000,"ticketCost":0,"distanceKm":155,"summary":"..."},"activities":[{"dayNumber":1,"time":"09:00","title":"...","category":"Wisata","location":"...","lat":-6.65,"lng":106.88,"estimatedCost":150000,"notes":"..."}],"packingItems":[{"text":"...","category":"Pakaian"}]}'
+      : '{"tripName":"...","activities":[{"dayNumber":1,"time":"09:00","title":"...","category":"Wisata","location":"...","lat":-6.65,"lng":106.88,"estimatedCost":150000,"notes":"..."}],"packingItems":[{"text":"...","category":"Pakaian"}]}';
+
   return [
     `Create a realistic ${days}-day travel itinerary for "${destination}" for ${travelers} traveler(s), style: "${style}".`,
     `Write titles and short practical notes in ${languageHint}. ${variationHint}`,
+    originInstruction,
     `Include ${stopsPerDay} real, well-known places/restaurants per day with realistic 2026 estimated costs in Indonesian Rupiah (IDR, integer, total for ${travelers} traveler(s)).`,
     'Include accurate latitude & longitude coordinates for each place.',
     'Also include 6 practical packing items tailored to this destination.',
     'Allowed activity categories: "Wisata", "Kuliner", "Transport", "Hotel", "Belanja", "Lainnya".',
     'Allowed packing categories: "Dokumen", "Pakaian", "Elektronik", "Kesehatan", "Lainnya".',
     'Return ONLY valid JSON (no markdown fences, no commentary) matching this exact schema:',
-    '{"tripName":"...","activities":[{"dayNumber":1,"time":"09:00","title":"...","category":"Wisata","location":"...","lat":-6.65,"lng":106.88,"estimatedCost":150000,"notes":"..."}],"packingItems":[{"text":"...","category":"Pakaian"}]}',
-  ].join('\n');
+    schemaExample,
+  ]
+    .filter(Boolean)
+    .join('\n');
 }
 
 function extractJsonObject(rawText: string): RawAiPlan | null {
@@ -124,9 +160,21 @@ function extractJsonObject(rawText: string): RawAiPlan | null {
 function sanitizePlan(
   raw: RawAiPlan | null,
   destination: string,
-  days: number
+  days: number,
+  origin?: string,
+  transportMode: 'car' | 'public' = 'car'
 ): {
   tripName: string;
+  originTravel?: {
+    origin: string;
+    mode: 'car' | 'public';
+    tollCost: number;
+    fuelCost: number;
+    ticketCost: number;
+    totalCost: number;
+    distanceKm?: number;
+    summary: string;
+  };
   activities: Array<{
     dayNumber: number;
     sortOrder: number;
@@ -210,7 +258,46 @@ function sanitizePlan(
       ? raw.tripName.trim()
       : `${destination} ${days}D Trip`;
 
-  return { tripName, activities, packingItems };
+  let originTravel:
+    | {
+        origin: string;
+        mode: 'car' | 'public';
+        tollCost: number;
+        fuelCost: number;
+        ticketCost: number;
+        totalCost: number;
+        distanceKm?: number;
+        summary: string;
+      }
+    | undefined;
+
+  if (origin && origin.length >= 2 && raw.originTravel && typeof raw.originTravel === 'object') {
+    const tollCost = Math.max(0, Math.round((Number(raw.originTravel.tollCost) || 0) / 1000) * 1000);
+    const fuelCost = Math.max(0, Math.round((Number(raw.originTravel.fuelCost) || 0) / 1000) * 1000);
+    const ticketCost = Math.max(
+      0,
+      Math.round((Number(raw.originTravel.ticketCost) || 0) / 1000) * 1000
+    );
+    const totalCost = tollCost + fuelCost + ticketCost;
+    const rawDist = Math.round(Number(raw.originTravel.distanceKm) || 0);
+    const summary =
+      typeof raw.originTravel.summary === 'string' ? raw.originTravel.summary.trim() : '';
+
+    if (totalCost > 0 || summary) {
+      originTravel = {
+        origin,
+        mode: transportMode,
+        tollCost,
+        fuelCost,
+        ticketCost,
+        totalCost,
+        distanceKm: rawDist > 0 ? rawDist : undefined,
+        summary: summary || `${origin} ↔ ${destination}`,
+      };
+    }
+  }
+
+  return { tripName, originTravel, activities, packingItems };
 }
 
 async function generateWithGemini(prompt: string, apiKey: string): Promise<RawAiPlan | null> {
@@ -290,6 +377,8 @@ export async function onRequestPost(context: {
   try {
     const body = (await context.request.json()) as PlanRequestBody;
     const destination = (body.destination ?? '').trim();
+    const origin = (body.origin ?? '').trim().slice(0, 60);
+    const transportMode: 'car' | 'public' = body.transportMode === 'public' ? 'public' : 'car';
     const days = Math.min(10, Math.max(1, Math.round(Number(body.days) || 3)));
     const travelers = Math.min(20, Math.max(1, Math.round(Number(body.travelers) || 2)));
     const style = (body.style ?? 'Eksplorasi & Kuliner').trim();
@@ -304,7 +393,8 @@ export async function onRequestPost(context: {
     }
 
     const kv = context.env?.TRIP_SHARES;
-    const cacheKey = `plan:${destination.toLowerCase()}|${days}|${travelers}|${style}|${lang}`;
+    const originKey = origin ? `${origin.toLowerCase()}:${transportMode}` : 'none';
+    const cacheKey = `plan:${destination.toLowerCase()}|${originKey}|${days}|${travelers}|${style}|${lang}`;
 
     if (kv && variationSeed === 0) {
       try {
@@ -320,7 +410,16 @@ export async function onRequestPost(context: {
       }
     }
 
-    const prompt = buildPrompt(destination, days, travelers, style, lang, variationSeed);
+    const prompt = buildPrompt(
+      destination,
+      days,
+      travelers,
+      style,
+      lang,
+      variationSeed,
+      origin || undefined,
+      transportMode
+    );
     let sanitized = null;
     let provider: 'gemini' | 'groq' | 'none' = 'none';
 
@@ -328,7 +427,7 @@ export async function onRequestPost(context: {
     if (geminiKey) {
       try {
         const rawGemini = await generateWithGemini(prompt, geminiKey);
-        sanitized = sanitizePlan(rawGemini, destination, days);
+        sanitized = sanitizePlan(rawGemini, destination, days, origin || undefined, transportMode);
         if (sanitized) provider = 'gemini';
       } catch {
         // fall through to Tier 2 Groq
@@ -339,7 +438,7 @@ export async function onRequestPost(context: {
     if (!sanitized && groqKey) {
       try {
         const rawGroq = await generateWithGroq(prompt, groqKey);
-        sanitized = sanitizePlan(rawGroq, destination, days);
+        sanitized = sanitizePlan(rawGroq, destination, days, origin || undefined, transportMode);
         if (sanitized) provider = 'groq';
       } catch {
         // fall through to client offline fallback

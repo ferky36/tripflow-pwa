@@ -1,12 +1,15 @@
 import React, { useState } from 'react';
 import {
   ArrowLeft,
+  Car,
   Check,
   CheckCircle2,
   Coffee,
   Compass,
+  Home,
   MapPin,
   Minus,
+  Plane,
   Plus,
   RefreshCw,
   Users,
@@ -27,6 +30,11 @@ import {
   generateSmartItinerary,
   type PlanSource,
 } from '../../utils/onlinePlanGenerator';
+import {
+  loadLastOrigin,
+  persistLastOrigin,
+  type TravelTransportMode,
+} from '../../utils/originTravelEstimator';
 import { BottomSheet } from '../BottomSheet';
 import { AppButton } from '../ui';
 import { GeneratedPlanPreview } from './GeneratedPlanPreview';
@@ -103,6 +111,8 @@ export const AutoPlanSheet: React.FC<AutoPlanSheetProps> = ({
   const [step, setStep] = useState<'configure' | 'processing' | 'preview'>('configure');
 
   const [destination, setDestination] = useState('Bali');
+  const [origin, setOrigin] = useState(() => loadLastOrigin());
+  const [transportMode, setTransportMode] = useState<TravelTransportMode>('car');
   const [startDate, setStartDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [days, setDays] = useState(3);
   const [travelers, setTravelers] = useState(2);
@@ -118,6 +128,7 @@ export const AutoPlanSheet: React.FC<AutoPlanSheetProps> = ({
 
   const runGenerate = async (nextSeed: number, withProcessing = false) => {
     setVariationSeed(nextSeed);
+    persistLastOrigin(origin);
     triggerHapticLight();
 
     const reducedMotion =
@@ -135,6 +146,8 @@ export const AutoPlanSheet: React.FC<AutoPlanSheetProps> = ({
     try {
       const { plan: result, source } = await generateSmartItinerary({
         destination,
+        origin,
+        transportMode,
         days,
         travelers,
         style,
@@ -163,6 +176,7 @@ export const AutoPlanSheet: React.FC<AutoPlanSheetProps> = ({
       const nextActivities = prev.activities.filter(
         (a) => !(a.dayNumber === dayNumber && a.title === itemTitle && a.time === itemTime)
       );
+      const originTravelCost = prev.originTravel?.totalCost ?? 0;
       return {
         ...prev,
         activities: nextActivities,
@@ -170,13 +184,15 @@ export const AutoPlanSheet: React.FC<AutoPlanSheetProps> = ({
           nextActivities,
           prev.daysCount,
           prev.travelers,
-          prev.style
+          prev.style,
+          originTravelCost
         ),
         budgetTarget: estimateBudgetTarget(
           nextActivities,
           prev.daysCount,
           prev.style,
-          prev.travelers
+          prev.travelers,
+          originTravelCost
         ),
       };
     });
@@ -336,6 +352,99 @@ export const AutoPlanSheet: React.FC<AutoPlanSheetProps> = ({
                   </button>
                 );
               })}
+            </div>
+          </div>
+
+          {/* Origin / Departure City (Optional — for Toll & Fuel / Ticket estimate) */}
+          <div className="space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <label htmlFor="autoplan-origin" className="field-label">
+                {lang === 'id' ? 'Berangkat dari mana?' : 'Departing from?'}
+              </label>
+              <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                {lang === 'id' ? 'Opsional • Est. tol & bensin' : 'Optional • Toll & fuel est.'}
+              </span>
+            </div>
+            <div className="relative">
+              <Home
+                className="w-4 h-4 pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2"
+                style={{ color: 'var(--text-muted)' }}
+                aria-hidden="true"
+              />
+              <input
+                id="autoplan-origin"
+                type="text"
+                className={`field-input !pl-10 ${origin ? '!pr-9' : ''}`}
+                value={origin}
+                onChange={(e) => setOrigin(e.target.value)}
+                placeholder={
+                  lang === 'id'
+                    ? 'Misal: Jakarta, Bekasi, Surabaya'
+                    : 'e.g. Jakarta, Surabaya, Singapore'
+                }
+              />
+              {origin && (
+                <button
+                  type="button"
+                  onClick={() => setOrigin('')}
+                  aria-label={lang === 'id' ? 'Hapus kota asal' : 'Clear origin city'}
+                  className="w-7 h-7 rounded-full flex items-center justify-center absolute right-2 top-1/2 -translate-y-1/2 cursor-pointer hover:opacity-80 focus-ring-visible"
+                  style={{ background: 'var(--bg-subtle)', color: 'var(--text-secondary)' }}
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+
+            <div
+              className={`grid transition-[grid-template-rows,opacity] duration-250 ease-out ${
+                origin.trim().length >= 2
+                  ? 'grid-rows-[1fr] opacity-100'
+                  : 'grid-rows-[0fr] opacity-0 pointer-events-none'
+              }`}
+            >
+              <div className="overflow-hidden min-h-0">
+                <div className="grid grid-cols-2 gap-2 pt-0.5">
+                  <button
+                    type="button"
+                    onClick={() => setTransportMode('car')}
+                    className="h-10 px-3 rounded-[var(--radius-md)] border text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer transition-colors focus-ring-visible"
+                    style={{
+                      background:
+                        transportMode === 'car' ? 'var(--brand-primary-soft)' : 'var(--bg-subtle)',
+                      borderColor:
+                        transportMode === 'car' ? 'var(--brand-primary)' : 'var(--border-subtle)',
+                      color:
+                        transportMode === 'car' ? 'var(--brand-primary)' : 'var(--text-secondary)',
+                    }}
+                  >
+                    <Car className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                    <span>{lang === 'id' ? 'Mobil (Tol & Bensin)' : 'Car (Toll & Fuel)'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setTransportMode('public')}
+                    className="h-10 px-3 rounded-[var(--radius-md)] border text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer transition-colors focus-ring-visible"
+                    style={{
+                      background:
+                        transportMode === 'public'
+                          ? 'var(--brand-primary-soft)'
+                          : 'var(--bg-subtle)',
+                      borderColor:
+                        transportMode === 'public'
+                          ? 'var(--brand-primary)'
+                          : 'var(--border-subtle)',
+                      color:
+                        transportMode === 'public'
+                          ? 'var(--brand-primary)'
+                          : 'var(--text-secondary)',
+                    }}
+                  >
+                    <Plane className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                    <span>{lang === 'id' ? 'Pesawat / Kereta' : 'Flight / Train'}</span>
+                  </button>
+                </div>
+              </div>
             </div>
           </div>
 

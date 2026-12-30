@@ -104,12 +104,8 @@ export const ActivityCard: React.FC<ActivityCardProps> = ({
       layout="position"
       transition={{ duration: 0.16, ease: MOTION_EASE.standard }}
       onClick={() => onEdit(activity)}
-      className={`rounded-[var(--radius-lg)] p-3.5 border cursor-pointer transition-all active:scale-[0.99] ${isCompleted ? 'opacity-75' : ''}`}
-      style={{
-        background: 'var(--bg-surface)',
-        borderColor: isCompleted ? 'var(--status-success)' : 'var(--border-subtle)',
-        boxShadow: 'var(--shadow-sm)',
-      }}
+      className={`surface-material-card rounded-[var(--radius-lg)] p-3.5 border cursor-pointer transition-[box-shadow,transform,border-color,opacity] duration-150 active:scale-[0.99] ${isCompleted ? 'opacity-80' : ''}`}
+      style={isCompleted ? { borderColor: 'var(--status-success)' } : undefined}
     >
       <div className="flex items-start justify-between gap-2">
         <div className="flex items-center gap-1.5 flex-wrap">

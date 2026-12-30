@@ -422,7 +422,7 @@ export const MapPage: React.FC<MapPageProps> = ({ trip, focusTarget, onNavigateT
     const q =
       typeof act.lat === 'number' && typeof act.lng === 'number'
         ? `${act.lat},${act.lng}`
-        : encodeURIComponent(`${act.title}, ${act.location}`);
+        : encodeURIComponent(act.location.trim() || act.title);
     window.open(`https://www.google.com/maps/search/?api=1&query=${q}`, '_blank', 'noopener');
   };
 
@@ -504,10 +504,8 @@ export const MapPage: React.FC<MapPageProps> = ({ trip, focusTarget, onNavigateT
         >
           <div ref={mapContainerRef} className="w-full h-full" />
           <div
-            className="absolute top-2.5 left-2.5 z-[400] px-2.5 py-1 rounded-[var(--radius-sm)] text-[11px] font-semibold border pointer-events-none"
+            className="surface-glass absolute top-2.5 left-2.5 z-[400] px-2.5 py-1 rounded-[var(--radius-sm)] text-[11px] font-semibold border pointer-events-none"
             style={{
-              background: 'var(--bg-surface)',
-              borderColor: 'var(--border-subtle)',
               color: 'var(--text-primary)',
               boxShadow: 'var(--shadow-sm)',
             }}
@@ -521,10 +519,8 @@ export const MapPage: React.FC<MapPageProps> = ({ trip, focusTarget, onNavigateT
               type="button"
               onClick={() => setMapExpanded((v) => !v)}
               aria-label={mapExpanded ? 'Perkecil peta' : 'Perbesar peta'}
-              className="absolute bottom-2.5 right-2.5 z-[400] w-8 h-8 rounded-[var(--radius-sm)] border flex items-center justify-center cursor-pointer transition-opacity hover:opacity-90"
+              className="surface-glass absolute bottom-2.5 right-2.5 z-[400] w-8 h-8 rounded-[var(--radius-sm)] border flex items-center justify-center cursor-pointer transition-transform active:scale-95"
               style={{
-                background: 'var(--bg-surface)',
-                borderColor: 'var(--border-subtle)',
                 color: 'var(--text-primary)',
                 boxShadow: 'var(--shadow-sm)',
               }}
@@ -540,9 +536,8 @@ export const MapPage: React.FC<MapPageProps> = ({ trip, focusTarget, onNavigateT
           {/* Active Selected Stop Overlay Banner (or Multi-day color legend) */}
           {selectedActivity ? (
             <div
-              className="absolute bottom-2.5 left-2.5 right-12 z-[400] px-2.5 py-1.5 rounded-[var(--radius-md)] border flex items-center justify-between gap-2"
+              className="surface-glass absolute bottom-2.5 left-2.5 right-12 z-[400] px-2.5 py-1.5 rounded-[var(--radius-md)] border flex items-center justify-between gap-2"
               style={{
-                background: 'var(--bg-surface)',
                 borderColor: getDayColor(selectedActivity.dayNumber),
                 boxShadow: 'var(--shadow-md)',
               }}
@@ -597,10 +592,8 @@ export const MapPage: React.FC<MapPageProps> = ({ trip, focusTarget, onNavigateT
             </div>
           ) : dayFilter === 0 && pinnedDays.length > 1 ? (
             <div
-              className="absolute bottom-2.5 left-2.5 z-[400] px-2.5 py-1 rounded-[var(--radius-sm)] border flex items-center gap-2.5 text-[11px] font-semibold pointer-events-none"
+              className="surface-glass absolute bottom-2.5 left-2.5 z-[400] px-2.5 py-1 rounded-[var(--radius-sm)] border flex items-center gap-2.5 text-[11px] font-semibold pointer-events-none"
               style={{
-                background: 'var(--bg-surface)',
-                borderColor: 'var(--border-subtle)',
                 color: 'var(--text-primary)',
                 boxShadow: 'var(--shadow-sm)',
               }}
@@ -625,10 +618,7 @@ export const MapPage: React.FC<MapPageProps> = ({ trip, focusTarget, onNavigateT
       <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain space-y-3 mt-2.5 pb-6 -mx-4 px-4">
         {/* Total Distance & Travel Time Summary (Per Day & Overall) */}
         {routeSummary.overall && (
-          <div
-            className="rounded-[var(--radius-lg)] p-3 border space-y-2"
-            style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
-          >
+          <div className="surface-material-card rounded-[var(--radius-lg)] p-3 border space-y-2">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
                 <div

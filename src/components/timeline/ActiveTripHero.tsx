@@ -171,7 +171,7 @@ export const ActiveTripHero: React.FC<ActiveTripHeroProps> = ({
       <div className="relative z-10">
       {/* Top Status Row + Compact Prev/Next Stepper */}
       <div className="flex items-center justify-between gap-2 mb-2">
-        <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-white/20 min-w-0 truncate">
+        <span className="surface-glass-hero inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold min-w-0 truncate">
           {allCompleted ? (
             <>
               <CheckCircle2 className="w-3 h-3 text-emerald-200 shrink-0" aria-hidden="true" />
@@ -202,7 +202,7 @@ export const ActiveTripHero: React.FC<ActiveTripHeroProps> = ({
         </span>
 
         {activities.length > 1 ? (
-          <div className="inline-flex items-center gap-0.5 bg-black/20 rounded-lg p-0.5 shrink-0">
+          <div className="surface-glass-hero-dark inline-flex items-center gap-0.5 rounded-lg p-0.5 shrink-0">
             <button
               type="button"
               onClick={() => stepBy(-1)}
@@ -224,7 +224,7 @@ export const ActiveTripHero: React.FC<ActiveTripHeroProps> = ({
             </button>
           </div>
         ) : (
-          <span className="text-xs font-bold tabular-nums-strict bg-black/20 px-2 py-0.5 rounded-lg shrink-0">
+          <span className="surface-glass-hero-dark text-xs font-bold tabular-nums-strict px-2 py-0.5 rounded-lg shrink-0">
             {activeActivity.time}
           </span>
         )}
@@ -249,7 +249,7 @@ export const ActiveTripHero: React.FC<ActiveTripHeroProps> = ({
         <button
           type="button"
           onClick={onOpenTickets}
-          className="h-10 px-3.5 rounded-[var(--radius-md)] bg-white/20 text-white text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer active:scale-[0.98] transition-transform"
+          className="surface-glass-hero h-10 px-3.5 rounded-[var(--radius-md)] text-white text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer hover:brightness-110 active:scale-[0.98] transition-[transform,filter]"
         >
           <Ticket className="w-3.5 h-3.5" />
           <span>{t('tickets')}</span>

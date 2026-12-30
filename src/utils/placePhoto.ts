@@ -45,15 +45,11 @@ export function isValidDisplayPhotoUrl(url?: string | null): boolean {
 }
 
 /**
- * Picks the cleanest place name for photo lookup: prefers `title` unless it's a long street address.
+ * Picks the cleanest place name for photo lookup strictly from the `location` field
+ * (never from the activity `title`, which often contains verbs like "Check-in ...").
  */
-export function pickPhotoQuery(title?: string, location?: string): string {
-  const cleanTitle = (title ?? '').trim();
-  const cleanLoc = (location ?? '').trim();
-  if (cleanTitle && !/^(?:jl\.?|jalan)\s+/i.test(cleanTitle) && !cleanTitle.includes(',')) {
-    return cleanTitle;
-  }
-  return cleanLoc || cleanTitle;
+export function pickPhotoQuery(_title?: string, location?: string): string {
+  return (location ?? '').trim();
 }
 
 interface CacheEntry {

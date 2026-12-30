@@ -1,4 +1,5 @@
 import type { ActivityCategory, PackingCategory } from '../types/models';
+import type { OriginTravelEstimate } from './originTravelEstimator';
 import {
   DESTINATION_PRESETS,
   INTERNATIONAL_DESTINATIONS,
@@ -34,6 +35,7 @@ export interface BudgetBreakdown {
   culinary: number;
   activities: number;
   transport: number;
+  originTravel?: number;
 }
 
 export interface GeneratedPlan {
@@ -44,6 +46,7 @@ export interface GeneratedPlan {
   style: TravelStyle;
   budgetTarget: number;
   budgetBreakdown: BudgetBreakdown;
+  originTravel?: OriginTravelEstimate;
   activities: GeneratedActivity[];
   packingItems: Array<{ text: string; category: PackingCategory }>;
 }
@@ -102,7 +105,8 @@ export function computeBudgetBreakdown(
   activities: GeneratedActivity[],
   daysCount: number,
   travelers: number,
-  style: TravelStyle
+  style: TravelStyle,
+  originTravelCost = 0
 ): BudgetBreakdown {
   const multiplier = STYLE_PROFILES[style].multiplier;
   const culinary = activities
@@ -118,12 +122,14 @@ export function computeBudgetBreakdown(
   const accommodation =
     hotelActivities + Math.round(550000 * Math.max(1, daysCount - 1) * multiplier);
   const transport = Math.round(120000 * daysCount * Math.max(1, Math.ceil(travelers / 2)) * multiplier);
+  const safeOriginTravel = Math.max(0, Math.round(originTravelCost / 1000) * 1000);
 
   return {
     accommodation: Math.round(accommodation / 10000) * 10000,
     culinary: Math.round(culinary / 10000) * 10000,
     activities: Math.round(activityTickets / 10000) * 10000,
     transport: Math.round(transport / 10000) * 10000,
+    originTravel: safeOriginTravel > 0 ? safeOriginTravel : undefined,
   };
 }
 
@@ -131,10 +137,11 @@ export function estimateBudgetTarget(
   activities: GeneratedActivity[],
   daysCount: number,
   style: TravelStyle,
-  travelers = 2
+  travelers = 2,
+  originTravelCost = 0
 ): number {
-  const b = computeBudgetBreakdown(activities, daysCount, travelers, style);
-  const sum = b.accommodation + b.culinary + b.activities + b.transport;
+  const b = computeBudgetBreakdown(activities, daysCount, travelers, style, originTravelCost);
+  const sum = b.accommodation + b.culinary + b.activities + b.transport + (b.originTravel ?? 0);
   return Math.max(1000000, Math.round(sum / 100000) * 100000);
 }
 

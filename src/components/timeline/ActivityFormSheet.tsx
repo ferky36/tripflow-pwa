@@ -157,7 +157,7 @@ export const ActivityFormSheet: React.FC<ActivityFormSheetProps> = ({
       setCoords(parsed.coords);
       setPinUpdatedInSession(true);
       if (!silent) {
-        void triggerPhotoLookup(parsed.placeName || location.trim() || title.trim(), parsed.mapsUrl);
+        void triggerPhotoLookup(location.trim() || parsed.placeName || '', parsed.mapsUrl);
       }
       return parsed.coords;
     }
@@ -178,7 +178,7 @@ export const ActivityFormSheet: React.FC<ActivityFormSheetProps> = ({
           if (!silent) {
             showToast(t('pinActive'), 'success');
             void triggerPhotoLookup(
-              resolved.placeName || location.trim() || title.trim(),
+              location.trim() || resolved.placeName || '',
               parsed.mapsUrl
             );
           }
@@ -252,7 +252,7 @@ export const ActivityFormSheet: React.FC<ActivityFormSheetProps> = ({
   };
 
   const handleOpenGoogleMaps = () => {
-    const q = encodeURIComponent(location.trim() || title.trim() || destination);
+    const q = encodeURIComponent(location.trim() || destination);
     window.open(`https://www.google.com/maps/search/?api=1&query=${q}`, '_blank', 'noopener');
   };
 
@@ -415,13 +415,20 @@ export const ActivityFormSheet: React.FC<ActivityFormSheetProps> = ({
                 <button
                   type="button"
                   disabled={fetchingPhoto}
-                  onClick={() =>
-                    void triggerPhotoLookup(
-                      pickPhotoQuery(title, location) || destination,
-                      mapsUrlInput.trim() || undefined,
-                      true
-                    )
-                  }
+                  onClick={() => {
+                    const locQuery = location.trim();
+                    const cleanUrl = mapsUrlInput.trim() || undefined;
+                    if (locQuery.length < 2 && !cleanUrl) {
+                      showToast(
+                        lang === 'id'
+                          ? 'Isi kolom Lokasi / Alamat terlebih dahulu'
+                          : 'Enter the Location / Address field first',
+                        'info'
+                      );
+                      return;
+                    }
+                    void triggerPhotoLookup(locQuery, cleanUrl, true);
+                  }}
                   aria-label={lang === 'id' ? 'Cari foto otomatis' : 'Find photo automatically'}
                   className="h-8 px-2 rounded-[var(--radius-sm)] bg-black/45 hover:bg-black/60 backdrop-blur-xs text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer transition-colors disabled:opacity-60"
                 >
@@ -490,9 +497,9 @@ export const ActivityFormSheet: React.FC<ActivityFormSheetProps> = ({
 
         {/* Structured 1-Tap Place Search + Manual Google Maps Link Fallback */}
         <MapsPinField
-          searchQuery={location.trim() || title.trim() || destination}
+          searchQuery={location.trim()}
           destination={destination}
-          hasCustomQuery={Boolean(location.trim() || title.trim())}
+          hasCustomQuery={Boolean(location.trim())}
           mapsUrlInput={mapsUrlInput}
           coords={coords}
           pinStaleWarning={Boolean(
@@ -513,7 +520,7 @@ export const ActivityFormSheet: React.FC<ActivityFormSheetProps> = ({
             if (!location.trim()) setLocation(place.name);
             if (!title.trim()) setTitle(place.name);
             showToast(t('pinActive'), 'success');
-            void triggerPhotoLookup(place.name, place.mapsUrl);
+            void triggerPhotoLookup(location.trim() || place.name, place.mapsUrl);
           }}
           onChangeUrl={(raw) => void applyMapsLink(raw)}
           onClearAll={() => {

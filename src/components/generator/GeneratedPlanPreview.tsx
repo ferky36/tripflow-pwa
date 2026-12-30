@@ -201,6 +201,33 @@ export const GeneratedPlanPreview: React.FC<GeneratedPlanPreviewProps> = ({
                   label: lang === 'id' ? 'Transport Lokal' : 'Local Transport',
                   amount: plan.budgetBreakdown.transport,
                 },
+                ...(plan.originTravel && plan.originTravel.tollCost > 0
+                  ? [
+                      {
+                        label: lang === 'id' ? 'Estimasi Tol (PP)' : 'Est. Toll (Round-trip)',
+                        amount: plan.originTravel.tollCost,
+                      },
+                    ]
+                  : []),
+                ...(plan.originTravel && plan.originTravel.fuelCost > 0
+                  ? [
+                      {
+                        label: lang === 'id' ? 'Estimasi Bensin (PP)' : 'Est. Fuel (Round-trip)',
+                        amount: plan.originTravel.fuelCost,
+                      },
+                    ]
+                  : []),
+                ...(plan.originTravel && plan.originTravel.ticketCost > 0
+                  ? [
+                      {
+                        label:
+                          lang === 'id'
+                            ? `Tiket PP (${plan.originTravel.origin} ↔ ${plan.destination})`
+                            : `Round-trip Fare (${plan.originTravel.origin} ↔ ${plan.destination})`,
+                        amount: plan.originTravel.ticketCost,
+                      },
+                    ]
+                  : []),
               ].map((row) => (
                 <div key={row.label} className="flex items-center justify-between gap-2">
                   <span style={{ color: 'var(--text-secondary)' }}>{row.label}</span>
@@ -209,6 +236,26 @@ export const GeneratedPlanPreview: React.FC<GeneratedPlanPreviewProps> = ({
                   </span>
                 </div>
               ))}
+              {plan.originTravel && plan.originTravel.summary && (
+                <div
+                  className="pt-1.5 mt-1 border-t flex items-start justify-between gap-2 text-[11px]"
+                  style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-muted)' }}
+                >
+                  <span className="leading-snug">{plan.originTravel.summary}</span>
+                  <span
+                    className="shrink-0 px-1.5 py-0.5 rounded-[var(--radius-sm)] text-[10px] font-semibold"
+                    style={{ background: 'var(--bg-surface)', color: 'var(--text-secondary)' }}
+                  >
+                    {plan.originTravel.source === 'gemini'
+                      ? 'Google Search'
+                      : plan.originTravel.source === 'groq'
+                        ? 'AI Est.'
+                        : lang === 'id'
+                          ? 'Est. Lokal'
+                          : 'Local Est.'}
+                  </span>
+                </div>
+              )}
             </div>
           </div>
         </div>

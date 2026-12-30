@@ -108,6 +108,19 @@
   --glass-border: rgba(15, 23, 42, 0.08);
   --glass-highlight: rgba(255, 255, 255, 0.6);
 
+  /* Tactile Material Glass Card tokens (Light - 60fps, zero backdrop-filter) */
+  --card-material-bg: linear-gradient(180deg, #FFFFFF 0%, #F8FAFC 100%);
+  --card-material-border: rgba(15, 23, 42, 0.09);
+  --card-material-highlight: rgba(255, 255, 255, 0.96);
+  --card-material-shadow:
+    0 4px 14px -4px rgba(15, 23, 42, 0.08),
+    0 1px 3px rgba(15, 23, 42, 0.05),
+    inset 0 1px 0 var(--card-material-highlight);
+  --card-material-shadow-hover:
+    0 8px 20px -6px rgba(15, 23, 42, 0.12),
+    0 2px 6px rgba(15, 23, 42, 0.06),
+    inset 0 1px 0 var(--card-material-highlight);
+
   /* Skeleton shimmer tokens (Light) */
   --skeleton-base: #E2E8F0;
   --skeleton-sheen: rgba(255, 255, 255, 0.65);
@@ -183,6 +196,19 @@
   --glass-border: rgba(241, 245, 249, 0.1);
   --glass-highlight: rgba(255, 255, 255, 0.08);
 
+  /* Tactile Material Glass Card tokens (Dark - 60fps, zero backdrop-filter) */
+  --card-material-bg: linear-gradient(180deg, rgba(28, 39, 61, 0.96) 0%, rgba(19, 28, 46, 0.99) 100%);
+  --card-material-border: rgba(241, 245, 249, 0.1);
+  --card-material-highlight: rgba(255, 255, 255, 0.09);
+  --card-material-shadow:
+    0 6px 18px -4px rgba(0, 0, 0, 0.44),
+    0 1px 3px rgba(0, 0, 0, 0.28),
+    inset 0 1px 0 var(--card-material-highlight);
+  --card-material-shadow-hover:
+    0 10px 24px -6px rgba(0, 0, 0, 0.56),
+    0 2px 6px rgba(0, 0, 0, 0.34),
+    inset 0 1px 0 var(--card-material-highlight);
+
   /* Skeleton shimmer tokens (Dark) */
   --skeleton-base: #1E293B;
   --skeleton-sheen: rgba(255, 255, 255, 0.08);
@@ -214,6 +240,70 @@
     background-color: var(--glass-fallback-bg);
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
+  }
+}
+
+/* =========================================================
+   HERO LIQUID GLASS OVERLAY (Static controls over photo)
+   ========================================================= */
+.surface-glass-hero {
+  background-color: rgba(15, 23, 42, 0.46);
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.16);
+}
+
+.surface-glass-hero-dark {
+  background-color: rgba(15, 23, 42, 0.54);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
+}
+
+@supports ((backdrop-filter: blur(10px)) or (-webkit-backdrop-filter: blur(10px))) {
+  .surface-glass-hero {
+    background-color: rgba(255, 255, 255, 0.18);
+    -webkit-backdrop-filter: blur(10px) saturate(140%);
+    backdrop-filter: blur(10px) saturate(140%);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.3),
+      0 2px 8px rgba(0, 0, 0, 0.16);
+  }
+
+  .surface-glass-hero-dark {
+    background-color: rgba(15, 23, 42, 0.34);
+    -webkit-backdrop-filter: blur(10px) saturate(130%);
+    backdrop-filter: blur(10px) saturate(130%);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.22),
+      0 2px 8px rgba(0, 0, 0, 0.2);
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .surface-glass-hero {
+    background-color: rgba(15, 23, 42, 0.58);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+
+  .surface-glass-hero-dark {
+    background-color: rgba(15, 23, 42, 0.66);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
+/* =========================================================
+   TACTILE MATERIAL GLASS CARD (List-safe 60fps, no blur)
+   ========================================================= */
+.surface-material-card {
+  background: var(--card-material-bg);
+  border-color: var(--card-material-border);
+  box-shadow: var(--card-material-shadow);
+}
+
+@media (hover: hover) {
+  .surface-material-card:hover {
+    box-shadow: var(--card-material-shadow-hover);
   }
 }
 
