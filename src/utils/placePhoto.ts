@@ -1,6 +1,6 @@
 import { db } from '../db/database';
 
-const PHOTO_CACHE_KEY = 'tripflow_place_photos_v4';
+const PHOTO_CACHE_KEY = 'tripflow_place_photos_v5';
 const MAX_CACHE_ENTRIES = 150;
 const POSITIVE_TTL_MS = 1000 * 60 * 60 * 24 * 30; // 30 days
 const NEGATIVE_TTL_MS = 1000 * 60 * 60 * 6; // 6 hours (short negative TTL so retries succeed)
@@ -90,9 +90,9 @@ function isEntryFresh(entry: CacheEntry): boolean {
   return Date.now() - entry.ts < ttl;
 }
 
-function makeCacheKey(query: string, dest?: string, mapsUrl?: string): string {
+function makeCacheKey(query: string, _dest?: string, mapsUrl?: string): string {
   const m = (mapsUrl ?? '').trim().slice(0, 120);
-  return `${query.trim().toLowerCase()}|${(dest ?? '').trim().toLowerCase()}|${m}`;
+  return `${query.trim().toLowerCase()}|${m}`;
 }
 
 export function getCachedPlacePhoto(
@@ -139,7 +139,6 @@ export async function fetchPlacePhotoUrl(
     try {
       const params = new URLSearchParams();
       if (cleanQ) params.set('q', cleanQ);
-      if (cleanDest) params.set('dest', cleanDest);
       if (cleanMapsUrl) params.set('mapsUrl', cleanMapsUrl);
       if (forceRefresh) params.set('refresh', '1');
 

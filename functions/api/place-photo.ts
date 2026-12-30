@@ -305,7 +305,6 @@ export async function onRequestGet(context: {
 }): Promise<Response> {
   const reqUrl = new URL(context.request.url);
   const query = (reqUrl.searchParams.get('q') ?? '').trim();
-  const dest = (reqUrl.searchParams.get('dest') ?? '').trim();
   const mapsUrl = (reqUrl.searchParams.get('mapsUrl') ?? '').trim();
   const forceRefresh = reqUrl.searchParams.get('refresh') === '1';
 
@@ -320,7 +319,7 @@ export async function onRequestGet(context: {
   }
 
   const mapsKey = mapsUrl ? mapsUrl.slice(0, 120) : '';
-  const cacheKey = `photo_v4:${query.toLowerCase()}|${dest.toLowerCase()}|${mapsKey}`;
+  const cacheKey = `photo_v5:${query.toLowerCase()}|${mapsKey}`;
   const kv = context.env?.TRIP_SHARES;
 
   if (kv && !forceRefresh && (query.length >= 2 || mapsKey)) {
@@ -352,26 +351,17 @@ export async function onRequestGet(context: {
     if (photoUrl) source = 'google_maps';
   }
 
-  // Tier 2: Wikipedia ID -> EN (strictly real JPEG/WebP photos + title relevance)
+  // Tier 2: Wikipedia ID -> EN (strictly real JPEG/WebP photos + title relevance, no forced dest)
   if (!photoUrl && query.length >= 2) {
     const firstSegment = query.split(',')[0].trim();
     const strippedStreet = firstSegment.replace(/^(?:jl\.?|jalan)\s+/i, '').trim();
     const cleanPlace = strippedStreet || firstSegment;
-    const candidates = Array.from(
-      new Set(
-        [
-          cleanPlace,
-          dest && !cleanPlace.toLowerCase().includes(dest.toLowerCase())
-            ? `${cleanPlace} ${dest}`
-            : cleanPlace,
-        ].filter((s) => s && s.length >= 2)
-      )
-    );
+    const candidates = cleanPlace.length >= 2 ? [cleanPlace] : [];
 
     for (const term of candidates) {
       photoUrl =
-        (await fetchWikipediaPhoto(term, cleanPlace, dest, 'id')) ??
-        (await fetchWikipediaPhoto(term, cleanPlace, dest, 'en'));
+        (await fetchWikipediaPhoto(term, cleanPlace, '', 'id')) ??
+        (await fetchWikipediaPhoto(term, cleanPlace, '', 'en'));
       if (photoUrl) {
         source = 'wikipedia';
         break;
@@ -381,7 +371,7 @@ export async function onRequestGet(context: {
     // Tier 3: Wikimedia Commons real bitmap photographs (JPEG/WebP only + title relevance)
     if (!photoUrl) {
       for (const term of candidates) {
-        photoUrl = await fetchWikimediaCommonsPhoto(term, cleanPlace, dest);
+        photoUrl = await fetchWikimediaCommonsPhoto(term, cleanPlace, '');
         if (photoUrl) {
           source = 'wikimedia';
           break;

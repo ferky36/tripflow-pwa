@@ -5,6 +5,7 @@ import { VitePWA } from 'vite-plugin-pwa';
 import { onRequestPost as handleGeneratePlan } from './functions/api/generate-plan.ts';
 import { onRequestPost as handleScanReceipt } from './functions/api/scan-receipt.ts';
 import { onRequestGet as handlePlacePhoto } from './functions/api/place-photo.ts';
+import { onRequestGet as handleFindPlace } from './functions/api/find-place.ts';
 
 const ALLOWED_MAPS_HOSTS = new Set([
   'maps.app.goo.gl',
@@ -204,231 +205,19 @@ function mapsResolverDevPlugin(geminiApiKey?: string, groqApiKey?: string): Plug
       });
 
       server.middlewares.use('/api/find-place', async (req, res) => {
-        res.setHeader('Content-Type', 'application/json');
         try {
-          const parsedReq = new URL(req.url ?? '', 'http://localhost');
-          const query = (parsedReq.searchParams.get('q') ?? '').trim();
-          const dest = (parsedReq.searchParams.get('dest') ?? '').trim();
-          if (query.length < 2) {
-            res.statusCode = 200;
-            res.end(JSON.stringify({ places: [], provider: 'none' }));
-            return;
-          }
-
-          const queryNominatim = async (term: string) => {
-            const url = `https://nominatim.openstreetmap.org/search?format=json&limit=4&addressdetails=0&q=${encodeURIComponent(term)}`;
-            const upstream = await fetch(url, {
-              headers: {
-                'User-Agent': 'TripFlow-PWA/1.0 (dev)',
-                Accept: 'application/json',
-                'Accept-Language': 'id,en;q=0.8',
-              },
-            });
-            if (!upstream.ok) return [];
-            const items = (await upstream.json()) as Array<{
-              display_name?: string;
-              name?: string;
-              lat?: string;
-              lon?: string;
-            }>;
-            return items
-              .map((item) => {
-                const lat = Number(item.lat);
-                const lng = Number(item.lon);
-                if (!Number.isFinite(lat) || !Number.isFinite(lng) || (lat === 0 && lng === 0)) {
-                  return null;
-                }
-                const display = (item.display_name ?? '').trim();
-                const parts = display.split(',').map((p) => p.trim()).filter(Boolean);
-                const name = (item.name ?? '').trim() || parts[0] || term;
-                const address = parts.slice(1, 4).join(', ') || display || dest;
-                const cleanLat = Number(lat.toFixed(5));
-                const cleanLng = Number(lng.toFixed(5));
-                return {
-                  name,
-                  address,
-                  lat: cleanLat,
-                  lng: cleanLng,
-                  mapsUrl: `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${name} ${cleanLat},${cleanLng}`)}`,
-                  source: 'osm' as const,
-                };
-              })
-              .filter((p): p is NonNullable<typeof p> => p !== null)
-              .slice(0, 4);
-          };
-
-          const queryPhoton = async (term: string) => {
-            const upstream = await fetch(
-              `https://photon.komoot.io/api/?limit=4&q=${encodeURIComponent(term)}`,
-              { headers: { Accept: 'application/json' } }
-            );
-            if (!upstream.ok) return [];
-            const data = (await upstream.json()) as {
-              features?: Array<{
-                geometry?: { coordinates?: [number, number] };
-                properties?: {
-                  name?: string;
-                  street?: string;
-                  district?: string;
-                  city?: string;
-                  state?: string;
-                  country?: string;
-                };
-              }>;
-            };
-            return (data.features ?? [])
-              .map((feat) => {
-                const coords = feat.geometry?.coordinates;
-                if (!coords || coords.length < 2) return null;
-                const lng = Number(coords[0]);
-                const lat = Number(coords[1]);
-                if (!Number.isFinite(lat) || !Number.isFinite(lng) || (lat === 0 && lng === 0)) {
-                  return null;
-                }
-                const p = feat.properties ?? {};
-                const name = (p.name ?? '').trim() || term;
-                const addr = [p.street, p.district, p.city, p.state, p.country]
-                  .filter(Boolean)
-                  .slice(0, 3)
-                  .join(', ');
-                const cleanLat = Number(lat.toFixed(5));
-                const cleanLng = Number(lng.toFixed(5));
-                return {
-                  name,
-                  address: addr || dest,
-                  lat: cleanLat,
-                  lng: cleanLng,
-                  mapsUrl: `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${name} ${cleanLat},${cleanLng}`)}`,
-                  source: 'osm' as const,
-                };
-              })
-              .filter((p): p is NonNullable<typeof p> => p !== null)
-              .slice(0, 4);
-          };
-
-          const hasDest = Boolean(dest && !query.toLowerCase().includes(dest.toLowerCase()));
-          let places: Array<{
-            name: string;
-            address: string;
-            lat: number;
-            lng: number;
-            mapsUrl: string;
-            source: 'google_maps' | 'osm';
-          }> = [];
-          let provider: 'google_maps' | 'osm' | 'none' = 'none';
-
-          // Tier 1: Gemini 3.5 Flash Lite (with Google Maps Grounding, auto-fallback to Free Tier without tools)
-          if (geminiApiKey) {
-            try {
-              const destHint = hasDest
-                ? `Context: user is planning a trip to "${dest}". ONLY use "${dest}" as a hint if "${query}" is generic/ambiguous and does NOT mention another city, district, airport, or station. If "${query}" specifies or refers to another city/area (e.g. departure point like Depok, Jakarta, Bandung, airport, or home address), NEVER force it into "${dest}" — return its true real-world location.`
-                : '';
-              const prompt = [
-                `Find up to 3 real places matching: "${query}".`,
-                destHint,
-                'Provide the exact official place name, street/district/city address, and accurate latitude/longitude coordinates.',
-                'Return ONLY a valid JSON array (no markdown, no explanation) with objects:',
-                '[{"name":"Exact Place Name","address":"Short street/district/city address","lat":-6.4025,"lng":106.7942}]',
-              ]
-                .filter(Boolean)
-                .join('\n');
-              const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${encodeURIComponent(geminiApiKey)}`;
-              let gRes = await fetch(endpoint, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                  contents: [{ role: 'user', parts: [{ text: prompt }] }],
-                  tools: [{ googleMaps: {} }],
-                  generationConfig: { temperature: 0.1 },
-                }),
-              });
-              if (!gRes.ok) {
-                gRes = await fetch(endpoint, {
-                  method: 'POST',
-                  headers: { 'Content-Type': 'application/json' },
-                  body: JSON.stringify({
-                    contents: [{ role: 'user', parts: [{ text: prompt }] }],
-                    generationConfig: { temperature: 0.1 },
-                  }),
-                });
-              }
-              if (gRes.ok) {
-                const gData = (await gRes.json()) as {
-                  candidates?: Array<{
-                    content?: { parts?: Array<{ text?: string }> };
-                    groundingMetadata?: {
-                      groundingChunks?: Array<{ maps?: { uri?: string; title?: string } }>;
-                    };
-                  }>;
-                };
-                const cand = gData.candidates?.[0];
-                const rawText = cand?.content?.parts?.map((p) => p.text ?? '').join('\n') ?? '';
-                const groundingMaps = (cand?.groundingMetadata?.groundingChunks ?? [])
-                  .map((c) => c.maps)
-                  .filter((m): m is { uri: string; title?: string } => Boolean(m?.uri));
-                const cleaned = rawText.replace(/```json\s*/gi, '').replace(/```/g, '').trim();
-                const sIdx = cleaned.indexOf('[');
-                const eIdx = cleaned.lastIndexOf(']');
-                if (sIdx !== -1 && eIdx > sIdx) {
-                  const arr = JSON.parse(cleaned.slice(sIdx, eIdx + 1)) as Array<{
-                    name?: string;
-                    address?: string;
-                    lat?: number;
-                    lng?: number;
-                  }>;
-                  if (Array.isArray(arr)) {
-                    for (let i = 0; i < arr.length; i += 1) {
-                      const item = arr[i];
-                      const name = typeof item.name === 'string' ? item.name.trim() : '';
-                      const address = typeof item.address === 'string' ? item.address.trim() : '';
-                      const lat = Number(item.lat);
-                      const lng = Number(item.lng);
-                      if (!name || !Number.isFinite(lat) || !Number.isFinite(lng) || (lat === 0 && lng === 0)) {
-                        continue;
-                      }
-                      const matched =
-                        groundingMaps.find(
-                          (g) =>
-                            g.title &&
-                            (g.title.toLowerCase().includes(name.toLowerCase()) ||
-                              name.toLowerCase().includes(g.title.toLowerCase()))
-                        ) ?? groundingMaps[i];
-                      const cleanLat = Number(lat.toFixed(5));
-                      const cleanLng = Number(lng.toFixed(5));
-                      places.push({
-                        name,
-                        address: address || dest || `${cleanLat}, ${cleanLng}`,
-                        lat: cleanLat,
-                        lng: cleanLng,
-                        mapsUrl:
-                          matched?.uri ||
-                          `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${name} ${cleanLat},${cleanLng}`)}`,
-                        source: 'google_maps',
-                      });
-                    }
-                    places = places.slice(0, 3);
-                    if (places.length > 0) provider = 'google_maps';
-                  }
-                }
-              }
-            } catch {
-              // fall through to Tier 2 OSM
-            }
-          }
-
-          if (places.length === 0) {
-            places = await queryNominatim(query);
-            if (places.length === 0) places = await queryPhoton(query);
-            if (places.length === 0 && hasDest && !query.includes(',')) {
-              places = await queryNominatim(`${query}, ${dest}`);
-            }
-            if (places.length > 0) provider = 'osm';
-          }
-
-          res.statusCode = 200;
-          res.end(JSON.stringify({ places, provider }));
+          const fullUrl = `http://localhost${req.url ?? ''}`;
+          const webReq = new Request(fullUrl, { method: 'GET' });
+          const webRes = await handleFindPlace({
+            request: webReq,
+            env: { GEMINI_API_KEY: geminiApiKey },
+          });
+          res.statusCode = webRes.status;
+          res.setHeader('Content-Type', 'application/json');
+          res.end(await webRes.text());
         } catch {
           res.statusCode = 200;
+          res.setHeader('Content-Type', 'application/json');
           res.end(JSON.stringify({ places: [], provider: 'none' }));
         }
       });

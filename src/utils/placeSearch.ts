@@ -23,16 +23,15 @@ const memoryCache = new Map<string, PlaceSearchResult>();
  */
 export async function searchPlacesOnline(
   query: string,
-  destination?: string
+  _destination?: string
 ): Promise<PlaceSearchResult> {
   const cleanQuery = query.trim();
-  const cleanDest = (destination ?? '').trim();
 
   if (cleanQuery.length < 2) {
     return { places: [], provider: 'none' };
   }
 
-  const cacheKey = `${cleanQuery.toLowerCase()}|${cleanDest.toLowerCase()}`;
+  const cacheKey = cleanQuery.toLowerCase();
   const cached = memoryCache.get(cacheKey);
   if (cached) return cached;
 
@@ -45,7 +44,6 @@ export async function searchPlacesOnline(
 
   try {
     const params = new URLSearchParams({ q: cleanQuery });
-    if (cleanDest) params.set('dest', cleanDest);
 
     const res = await fetch(`/api/find-place?${params.toString()}`, {
       signal: controller.signal,
