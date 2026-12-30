@@ -33,6 +33,8 @@ const NON_PHOTO_PATTERNS = [
   'staticmap',
   'googlelogo',
   'maps_logo',
+  'default-user',
+  '/ogw/',
   'favicon',
   'locator',
   'location_map',
@@ -143,34 +145,71 @@ function isTitleRelevant(query: string, dest: string, candidateTitle: string): b
   return matchedCount >= required;
 }
 
-async function fetchGoogleMapsOgPhoto(mapsUrl: string): Promise<string | null> {
-  if (!isSafeMapsUrl(mapsUrl)) return null;
-  try {
-    const res = await fetch(mapsUrl, {
-      redirect: 'follow',
-      headers: {
-        'User-Agent':
-          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
-        Accept: 'text/html',
-      },
-    });
-    if (!res.ok) return null;
-    const html = (await res.text()).slice(0, 60000);
-    const match =
-      html.match(/property="og:image"\s+content="([^"]+)"/i) ??
-      html.match(/content="([^"]+)"\s+property="og:image"/i);
-    if (!match?.[1]) return null;
-    const candidate = match[1].replace(/&amp;/g, '&');
+const CONSENT_COOKIE =
+  'CONSENT=PENDING+987; SOCS=CAESHAgBEhJnd3NfMjAyMzA4MTAtMF9SQzIaAmVuIAEaBgiAo_CmBg';
+
+function extractGooglePhotoFromHtml(html: string): string | null {
+  const metaPatterns = [
+    /property="og:image"\s+content="([^"]+)"/i,
+    /content="([^"]+)"\s+property="og:image"/i,
+    /itemprop="image"\s+content="([^"]+)"/i,
+    /content="([^"]+)"\s+itemprop="image"/i,
+  ];
+  for (const re of metaPatterns) {
+    const m = html.match(re);
+    if (!m?.[1]) continue;
+    const candidate = m[1].replace(/&amp;/g, '&');
     if (
       isGoodPhotoUrl(candidate) &&
       (candidate.includes('googleusercontent.com') || candidate.includes('ggpht.com'))
     ) {
       return candidate;
     }
-    return null;
-  } catch {
-    return null;
   }
+  return null;
+}
+
+async function fetchGoogleMapsOgPhoto(mapsUrl: string): Promise<string | null> {
+  if (!isSafeMapsUrl(mapsUrl)) return null;
+
+  const attempts: Array<{ ua: string; cookie?: string }> = [
+    // Link-preview UA causes Google Maps to serve the real place photo in og:image
+    // instead of a generic staticmap thumbnail.
+    { ua: 'WhatsApp/2.23.20.0' },
+    {
+      ua: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+      cookie: CONSENT_COOKIE,
+    },
+  ];
+
+  for (const attempt of attempts) {
+    try {
+      const headers: Record<string, string> = {
+        'User-Agent': attempt.ua,
+        Accept: 'text/html',
+      };
+      if (attempt.cookie) headers.Cookie = attempt.cookie;
+
+      let res = await fetch(mapsUrl, { redirect: 'follow', headers });
+      if (res.url && res.url.includes('consent.google.com')) {
+        try {
+          const cont = new URL(res.url).searchParams.get('continue');
+          if (cont && isSafeMapsUrl(cont)) {
+            res = await fetch(cont, { redirect: 'follow', headers });
+          }
+        } catch {
+          // continue with existing response
+        }
+      }
+      if (!res.ok) continue;
+      const html = (await res.text()).slice(0, 80000);
+      const photo = extractGooglePhotoFromHtml(html);
+      if (photo) return photo;
+    } catch {
+      // try next strategy
+    }
+  }
+  return null;
 }
 
 async function fetchWikipediaPhoto(

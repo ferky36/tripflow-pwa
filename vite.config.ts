@@ -50,10 +50,17 @@ function toCleanCoords(lat: number, lng: number): { lat: number; lng: number } |
 }
 
 function extractCoordsFromMapsText(text: string): { lat: number; lng: number } | null {
+  // Exact place pin (!3d<lat>!4d<lng>) always takes precedence over viewport camera (@lat,lng)
+  const exactPinMatches = [...text.matchAll(/!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/g)];
+  for (let i = exactPinMatches.length - 1; i >= 0; i--) {
+    const m = exactPinMatches[i];
+    const coords = toCleanCoords(Number(m[1]), Number(m[2]));
+    if (coords) return coords;
+  }
+
   const patterns = [
-    /@(-?\d+\.\d+),(-?\d+\.\d+)/,
-    /!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/,
     /[?&](?:q|query|ll)=(-?\d+\.\d+),(-?\d+\.\d+)/,
+    /@(-?\d+\.\d+),(-?\d+\.\d+)/,
     /center=(-?\d+\.\d+)(?:%2C|,)(-?\d+\.\d+)/i,
   ];
   for (const re of patterns) {

@@ -57,13 +57,21 @@ function toCleanCoords(lat: number, lng: number): { lat: number; lng: number } |
 }
 
 function extractFromText(text: string): { lat: number; lng: number } | null {
-  const patterns = [
-    /@(-?\d+\.\d+),(-?\d+\.\d+)/,
-    /!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/,
+  // Priority 1: Exact place pin coordinates (!8m2!3d<lat>!4d<lng> or !3d<lat>!4d<lng>)
+  // Must take precedence over @lat,lng which is only the map viewport camera center.
+  const exactPinMatches = [...text.matchAll(/!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/g)];
+  for (let i = exactPinMatches.length - 1; i >= 0; i--) {
+    const m = exactPinMatches[i];
+    const coords = toCleanCoords(Number(m[1]), Number(m[2]));
+    if (coords) return coords;
+  }
+
+  const fallbackPatterns = [
     /[?&](?:q|query|ll)=(-?\d+\.\d+),(-?\d+\.\d+)/,
+    /@(-?\d+\.\d+),(-?\d+\.\d+)/,
     /center=(-?\d+\.\d+)(?:%2C|,)(-?\d+\.\d+)/i,
   ];
-  for (const re of patterns) {
+  for (const re of fallbackPatterns) {
     const m = text.match(re);
     if (m) {
       const coords = toCleanCoords(Number(m[1]), Number(m[2]));

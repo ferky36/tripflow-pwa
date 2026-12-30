@@ -11,6 +11,12 @@ describe('parseCoordsFromText', () => {
     expect(parseCoordsFromText(url)).toEqual({ lat: -8.82914, lng: 115.08491 });
   });
 
+  it('prefers exact place pin (!3d...!4d...) over viewport camera (@lat,lng)', () => {
+    const url =
+      'https://www.google.com/maps/place/Falisha+Residence/@-6.4401826,106.6698204,13069m/data=!3m1!1e3!4m7!3m6!1s0x2e69e9267adc24ad:0xcdfaae2e58ab197a!8m2!3d-6.4401826!4d106.7419182';
+    expect(parseCoordsFromText(url)).toEqual({ lat: -6.44018, lng: 106.74192 });
+  });
+
   it('extracts coordinates from ?q=lat,lng URL', () => {
     expect(parseCoordsFromText('https://maps.google.com/?q=-6.9175,107.6191')).toEqual({
       lat: -6.9175,

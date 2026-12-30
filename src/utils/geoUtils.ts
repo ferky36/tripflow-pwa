@@ -221,11 +221,21 @@ export function parseCoordsFromText(input: string): { lat: number; lng: number }
   const text = input.trim();
   if (!text) return null;
 
+  // Priority 1: Exact place pin (!3d<lat>!4d<lng>) over viewport camera (@lat,lng)
+  const exactPinMatches = [...text.matchAll(/!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/g)];
+  for (let i = exactPinMatches.length - 1; i >= 0; i--) {
+    const m = exactPinMatches[i];
+    const lat = Number(m[1]);
+    const lng = Number(m[2]);
+    if (isValidLatLng(lat, lng)) {
+      return { lat: Number(lat.toFixed(5)), lng: Number(lng.toFixed(5)) };
+    }
+  }
+
   const patterns = [
-    /@(-?\d+\.\d+),(-?\d+\.\d+)/,
     /[?&](?:q|query|ll)=(-?\d+\.\d+),(-?\d+\.\d+)/,
-    /!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/,
     /^(-?\d+\.\d+)\s*,\s*(-?\d+\.\d+)$/,
+    /@(-?\d+\.\d+),(-?\d+\.\d+)/,
   ];
 
   for (const regex of patterns) {
