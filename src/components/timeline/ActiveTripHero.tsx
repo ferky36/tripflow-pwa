@@ -85,7 +85,7 @@ export const ActiveTripHero: React.FC<ActiveTripHeroProps> = ({
 
   useEffect(() => {
     if (!activeActivity || photoDisabled || validStoredPhoto || activeActivity.id === undefined) return;
-    if (getCachedPlacePhoto(activePhotoQuery, tripDestination) !== undefined) return;
+    if (getCachedPlacePhoto(activePhotoQuery, tripDestination, activeActivity.mapsUrl) !== undefined) return;
 
     let cancelled = false;
     void resolveAndPersistActivityPhoto(
@@ -105,7 +105,9 @@ export const ActiveTripHero: React.FC<ActiveTripHeroProps> = ({
 
   if (!activeActivity) return null;
 
-  const cachedPhoto = photoDisabled ? null : getCachedPlacePhoto(activePhotoQuery, tripDestination);
+  const cachedPhoto = photoDisabled
+    ? null
+    : getCachedPlacePhoto(activePhotoQuery, tripDestination, activeActivity.mapsUrl);
   const candidatePhoto = photoDisabled
     ? null
     : validStoredPhoto ||

@@ -57,7 +57,9 @@ export const ActivityCard: React.FC<ActivityCardProps> = ({
   const photoDisabled = isPhotoDisabled(activity.photoUrl);
   const lookupText = pickPhotoQuery(activity.title, activity.location);
   const validStoredPhoto = isValidDisplayPhotoUrl(activity.photoUrl) ? activity.photoUrl : null;
-  const cachedPhoto = photoDisabled ? null : getCachedPlacePhoto(lookupText, tripDestination);
+  const cachedPhoto = photoDisabled
+    ? null
+    : getCachedPlacePhoto(lookupText, tripDestination, activity.mapsUrl);
   const [fetchedPhoto, setFetchedPhoto] = useState<string | null>(null);
   const [fetchingPhoto, setFetchingPhoto] = useState(false);
   const [loadedUrl, setLoadedUrl] = useState<string | null>(null);

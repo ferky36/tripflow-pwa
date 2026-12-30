@@ -307,28 +307,36 @@ export async function onRequestGet(context: {
   const query = (reqUrl.searchParams.get('q') ?? '').trim();
   const dest = (reqUrl.searchParams.get('dest') ?? '').trim();
   const mapsUrl = (reqUrl.searchParams.get('mapsUrl') ?? '').trim();
+  const forceRefresh = reqUrl.searchParams.get('refresh') === '1';
 
   if (query.length < 2 && !mapsUrl) {
     return new Response(JSON.stringify({ photoUrl: null, source: 'none' }), {
       status: 200,
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        'Cache-Control': 'no-store',
+      },
     });
   }
 
-  const cacheKey = `photo_v3:${query.toLowerCase()}|${dest.toLowerCase()}`;
+  const mapsKey = mapsUrl ? mapsUrl.slice(0, 120) : '';
+  const cacheKey = `photo_v4:${query.toLowerCase()}|${dest.toLowerCase()}|${mapsKey}`;
   const kv = context.env?.TRIP_SHARES;
 
-  if (kv && query.length >= 2) {
+  if (kv && !forceRefresh && (query.length >= 2 || mapsKey)) {
     try {
       const cached = await kv.get(cacheKey);
       if (cached) {
-        return new Response(cached, {
-          status: 200,
-          headers: {
-            'Content-Type': 'application/json',
-            'Cache-Control': 'public, max-age=86400',
-          },
-        });
+        const parsed = JSON.parse(cached) as { photoUrl?: string | null };
+        if (parsed?.photoUrl) {
+          return new Response(cached, {
+            status: 200,
+            headers: {
+              'Content-Type': 'application/json',
+              'Cache-Control': 'public, max-age=86400',
+            },
+          });
+        }
       }
     } catch {
       // continue without KV cache
@@ -383,7 +391,8 @@ export async function onRequestGet(context: {
   }
 
   const payload = JSON.stringify({ photoUrl, source });
-  if (kv && query.length >= 2) {
+  // Only cache positive hits in KV (never poison 30-day cache with null results)
+  if (kv && photoUrl && (query.length >= 2 || mapsKey)) {
     try {
       await kv.put(cacheKey, payload, { expirationTtl: CACHE_TTL_SECONDS });
     } catch {
@@ -395,7 +404,7 @@ export async function onRequestGet(context: {
     status: 200,
     headers: {
       'Content-Type': 'application/json',
-      'Cache-Control': 'public, max-age=86400',
+      'Cache-Control': photoUrl ? 'public, max-age=86400' : 'no-store',
     },
   });
 }

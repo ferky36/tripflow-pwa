@@ -1,9 +1,9 @@
 import { db } from '../db/database';
 
-const PHOTO_CACHE_KEY = 'tripflow_place_photos_v3';
+const PHOTO_CACHE_KEY = 'tripflow_place_photos_v4';
 const MAX_CACHE_ENTRIES = 150;
 const POSITIVE_TTL_MS = 1000 * 60 * 60 * 24 * 30; // 30 days
-const NEGATIVE_TTL_MS = 1000 * 60 * 60 * 24 * 7; // 7 days
+const NEGATIVE_TTL_MS = 1000 * 60 * 60 * 6; // 6 hours (short negative TTL so retries succeed)
 
 const BAD_STORED_PHOTO_PATTERNS = [
   '.svg',
@@ -90,8 +90,17 @@ function isEntryFresh(entry: CacheEntry): boolean {
   return Date.now() - entry.ts < ttl;
 }
 
-export function getCachedPlacePhoto(query: string, dest?: string): string | null | undefined {
-  const key = `${query.trim().toLowerCase()}|${(dest ?? '').trim().toLowerCase()}`;
+function makeCacheKey(query: string, dest?: string, mapsUrl?: string): string {
+  const m = (mapsUrl ?? '').trim().slice(0, 120);
+  return `${query.trim().toLowerCase()}|${(dest ?? '').trim().toLowerCase()}|${m}`;
+}
+
+export function getCachedPlacePhoto(
+  query: string,
+  dest?: string,
+  mapsUrl?: string
+): string | null | undefined {
+  const key = makeCacheKey(query, dest, mapsUrl);
   const entry = readCache()[key];
   if (!entry || !isEntryFresh(entry)) return undefined;
   return entry.url;
@@ -110,11 +119,12 @@ export async function fetchPlacePhotoUrl(
 ): Promise<string | null> {
   const cleanQ = query.trim();
   const cleanDest = (dest ?? '').trim();
-  if (cleanQ.length < 2 && !mapsUrl) return null;
+  const cleanMapsUrl = (mapsUrl ?? '').trim();
+  if (cleanQ.length < 2 && !cleanMapsUrl) return null;
 
-  const key = `${cleanQ.toLowerCase()}|${cleanDest.toLowerCase()}`;
+  const key = makeCacheKey(cleanQ, cleanDest, cleanMapsUrl);
   if (!forceRefresh) {
-    const cached = getCachedPlacePhoto(cleanQ, cleanDest);
+    const cached = getCachedPlacePhoto(cleanQ, cleanDest, cleanMapsUrl);
     if (cached !== undefined) return cached;
   }
 
@@ -130,16 +140,21 @@ export async function fetchPlacePhotoUrl(
       const params = new URLSearchParams();
       if (cleanQ) params.set('q', cleanQ);
       if (cleanDest) params.set('dest', cleanDest);
-      if (mapsUrl) params.set('mapsUrl', mapsUrl);
+      if (cleanMapsUrl) params.set('mapsUrl', cleanMapsUrl);
+      if (forceRefresh) params.set('refresh', '1');
 
-      const res = await fetch(`/api/place-photo?${params.toString()}`);
+      const res = await fetch(`/api/place-photo?${params.toString()}`, {
+        cache: forceRefresh ? 'no-store' : 'default',
+      });
       if (!res.ok) return null;
       const data = (await res.json()) as { photoUrl?: string | null };
       const url =
         typeof data.photoUrl === 'string' && data.photoUrl.startsWith('https://')
           ? data.photoUrl
           : null;
-      writeCache(key, url);
+      if (url || !forceRefresh) {
+        writeCache(key, url);
+      }
       return url;
     } catch {
       return null;

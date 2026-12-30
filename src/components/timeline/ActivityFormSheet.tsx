@@ -74,7 +74,7 @@ export const ActivityFormSheet: React.FC<ActivityFormSheetProps> = ({
     if (isPhotoDisabled(editingActivity?.photoUrl)) return null;
     if (isValidDisplayPhotoUrl(editingActivity?.photoUrl)) return null;
     const q = pickPhotoQuery(editingActivity?.title, editingActivity?.location);
-    return q ? getCachedPlacePhoto(q, destination) ?? null : null;
+    return q ? getCachedPlacePhoto(q, destination, editingActivity?.mapsUrl) ?? null : null;
   });
   const [fetchingPhoto, setFetchingPhoto] = useState(false);
   const [loadedHeroUrl, setLoadedHeroUrl] = useState<string | null>(null);
