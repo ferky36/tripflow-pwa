@@ -1,11 +1,18 @@
 import LZString from 'lz-string';
 import { db } from '../db/database';
 import type {
+  Activity,
   ActivityCategory,
   DocCategory,
+  Expense,
   ExpenseCategory,
+  LangCode,
+  Member,
   PackingCategory,
+  PackingItem,
   SharedTripPayload,
+  TravelDocument,
+  Trip,
 } from '../types/models';
 
 const ACT_CATS: ActivityCategory[] = ['Wisata', 'Kuliner', 'Transport', 'Hotel', 'Belanja', 'Lainnya'];
@@ -80,6 +87,13 @@ async function inflateRaw(bytes: Uint8Array): Promise<string | null> {
   return new TextDecoder().decode(out);
 }
 
+function generateSyncId(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID().replace(/-/g, '').slice(0, 16);
+  }
+  return `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
+}
+
 /**
  * Packs a SharedTripPayload into a compact positional tuple array (v2)
  * stripping verbose JSON keys & empty optional fields for ~60-75% smaller URLs.
@@ -87,7 +101,14 @@ async function inflateRaw(bytes: Uint8Array): Promise<string | null> {
 function packV2(p: SharedTripPayload): unknown[] {
   return [
     2,
-    [p.trip.name, p.trip.destination, p.trip.startDate, p.trip.daysCount, p.trip.budgetTarget],
+    [
+      p.trip.name,
+      p.trip.destination,
+      p.trip.startDate,
+      p.trip.daysCount,
+      p.trip.budgetTarget,
+      ...(p.trip.syncId ? [p.trip.syncId] : []),
+    ],
     p.members.map((m) => [m.name, m.color]),
     p.activities.map((a) => [
       a.dayNumber,
@@ -129,14 +150,16 @@ function packV2(p: SharedTripPayload): unknown[] {
 
 function unpackV2(raw: unknown): SharedTripPayload | null {
   if (!Array.isArray(raw) || raw[0] !== 2 || !Array.isArray(raw[1])) return null;
-  const [name, destination, startDate, daysCount, budgetTarget] = raw[1] as [
+  const [name, destination, startDate, daysCount, budgetTarget, rawSyncId] = raw[1] as [
     string,
     string,
     string,
     number,
     number,
+    string?,
   ];
   if (!name) return null;
+  const syncId = typeof rawSyncId === 'string' && rawSyncId.trim() ? rawSyncId.trim() : undefined;
 
   const members = Array.isArray(raw[2])
     ? (raw[2] as Array<[string, string]>).map(([mName, color]) => ({ name: mName, color }))
@@ -191,7 +214,14 @@ function unpackV2(raw: unknown): SharedTripPayload | null {
 
   return {
     v: 1,
-    trip: { name, destination, startDate, daysCount, budgetTarget },
+    trip: {
+      name,
+      destination,
+      startDate,
+      daysCount,
+      budgetTarget,
+      ...(syncId ? { syncId } : {}),
+    },
     members,
     activities,
     expenses,
@@ -217,6 +247,12 @@ export async function exportTripPayload(tripId: number): Promise<SharedTripPaylo
   const trip = await db.trips.get(tripId);
   if (!trip) return null;
 
+  let syncId = trip.syncId?.trim() || '';
+  if (!syncId) {
+    syncId = generateSyncId();
+    await db.trips.update(tripId, { syncId });
+  }
+
   const [members, activities, expenses, packingItems, documents] = await Promise.all([
     db.members.where('tripId').equals(tripId).toArray(),
     db.activities.where('tripId').equals(tripId).sortBy('sortOrder'),
@@ -233,6 +269,7 @@ export async function exportTripPayload(tripId: number): Promise<SharedTripPaylo
   return {
     v: 1,
     trip: {
+      syncId,
       name: trip.name,
       destination: trip.destination,
       startDate: trip.startDate,
@@ -402,59 +439,648 @@ export async function decodeSharedTripFromInput(input: string): Promise<SharedTr
   return decodeSharedTripFromHash(trimmed);
 }
 
-export async function importTripPayload(payload: SharedTripPayload): Promise<number> {
-  const tripId = await db.trips.add({
-    ...payload.trip,
-    createdAt: Date.now(),
+export interface ImportTripOptions {
+  /** 'merge' (default) merges into a matching existing trip when found; 'create' always creates a new trip. */
+  mode?: 'merge' | 'create';
+  /** Optional explicit existing trip ID to merge into. */
+  targetTripId?: number;
+}
+
+export interface ImportTripStats {
+  addedMembers: number;
+  addedActivities: number;
+  updatedActivities: number;
+  addedExpenses: number;
+  addedPackingItems: number;
+  addedDocuments: number;
+}
+
+export interface ImportTripResult {
+  tripId: number;
+  action: 'created' | 'merged';
+  matchedTripName?: string;
+  stats: ImportTripStats;
+}
+
+function normalizeKey(value: string | undefined): string {
+  return (value ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
+}
+
+function pickMostRecentTrip(trips: Trip[]): Trip {
+  return [...trips].sort((a, b) => (b.createdAt - a.createdAt) || ((b.id ?? 0) - (a.id ?? 0)))[0];
+}
+
+/**
+ * Matches an incoming shared trip against existing local trips.
+ * Priority:
+ * 1. Exact syncId match (handles renamed trips or edited dates across devices)
+ * 2. Normalized name + destination + startDate match (legacy trips created before syncId)
+ * 3. Normalized name + destination match (most recently created trip)
+ */
+export function matchExistingTrip(
+  incomingTrip: SharedTripPayload['trip'],
+  existingTrips: Trip[]
+): Trip | null {
+  if (existingTrips.length === 0) return null;
+
+  const incomingSyncId = incomingTrip.syncId?.trim();
+  if (incomingSyncId) {
+    const bySyncId = existingTrips.find((t) => t.syncId?.trim() === incomingSyncId);
+    if (bySyncId) return bySyncId;
+  }
+
+  const targetName = normalizeKey(incomingTrip.name);
+  const targetDest = normalizeKey(incomingTrip.destination);
+  if (!targetName || !targetDest) return null;
+
+  const nameDestMatches = existingTrips.filter(
+    (t) => normalizeKey(t.name) === targetName && normalizeKey(t.destination) === targetDest
+  );
+  if (nameDestMatches.length === 0) return null;
+
+  const incomingStart = incomingTrip.startDate.trim();
+  const exactDateMatches = incomingStart
+    ? nameDestMatches.filter((t) => t.startDate.trim() === incomingStart)
+    : [];
+
+  if (exactDateMatches.length > 0) {
+    return pickMostRecentTrip(exactDateMatches);
+  }
+  return pickMostRecentTrip(nameDestMatches);
+}
+
+export async function findMatchingTrip(payload: SharedTripPayload): Promise<Trip | null> {
+  const existingTrips = await db.trips.toArray();
+  return matchExistingTrip(payload.trip, existingTrips);
+}
+
+export function mergeTripMetadata(
+  existing: Trip,
+  incoming: SharedTripPayload['trip']
+): Partial<Trip> {
+  return {
+    name: incoming.name.trim() || existing.name,
+    destination: incoming.destination.trim() || existing.destination,
+    startDate: incoming.startDate.trim() || existing.startDate,
+    daysCount: Math.max(existing.daysCount, incoming.daysCount || 1),
+    budgetTarget: incoming.budgetTarget > 0 ? incoming.budgetTarget : existing.budgetTarget,
+    syncId: existing.syncId?.trim() || incoming.syncId?.trim() || generateSyncId(),
+  };
+}
+
+export function planMembersMerge(
+  existingMembers: Member[],
+  incomingMembers: SharedTripPayload['members']
+): {
+  toAdd: Array<{ name: string; color: string }>;
+  incomingIndexToExistingId: Map<number, number>;
+  incomingIndexToNewOffset: Map<number, number>;
+} {
+  const existingByName = new Map<string, number>();
+  for (const m of existingMembers) {
+    const key = normalizeKey(m.name);
+    if (key && m.id !== undefined && !existingByName.has(key)) {
+      existingByName.set(key, m.id);
+    }
+  }
+
+  const toAdd: Array<{ name: string; color: string }> = [];
+  const addedOffsetByName = new Map<string, number>();
+  const incomingIndexToExistingId = new Map<number, number>();
+  const incomingIndexToNewOffset = new Map<number, number>();
+
+  incomingMembers.forEach((m, idx) => {
+    const key = normalizeKey(m.name);
+    if (!key) return;
+
+    const existingId = existingByName.get(key);
+    if (existingId !== undefined) {
+      incomingIndexToExistingId.set(idx, existingId);
+      return;
+    }
+
+    const existingOffset = addedOffsetByName.get(key);
+    if (existingOffset !== undefined) {
+      incomingIndexToNewOffset.set(idx, existingOffset);
+      return;
+    }
+
+    const offset = toAdd.length;
+    toAdd.push({ name: m.name.trim(), color: m.color });
+    addedOffsetByName.set(key, offset);
+    incomingIndexToNewOffset.set(idx, offset);
   });
 
-  const membersInput =
-    payload.members.length > 0
-      ? payload.members
-      : [{ name: 'Saya', color: '#0D9488' }];
+  return { toAdd, incomingIndexToExistingId, incomingIndexToNewOffset };
+}
 
-  const memberIds = await db.members.bulkAdd(
-    membersInput.map((m) => ({ ...m, tripId })),
-    { allKeys: true }
-  );
+export function planActivitiesMerge(
+  existingActivities: Activity[],
+  incomingActivities: SharedTripPayload['activities'],
+  tripId: number
+): {
+  toAdd: Array<Omit<Activity, 'id'>>;
+  toUpdate: Array<{ id: number; changes: Partial<Activity> }>;
+} {
+  const usedExistingIds = new Set<number>();
+  const toAdd: Array<Omit<Activity, 'id'>> = [];
+  const toUpdate: Array<{ id: number; changes: Partial<Activity> }> = [];
 
-  if (payload.activities.length > 0) {
-    await db.activities.bulkAdd(payload.activities.map((a) => ({ ...a, tripId })));
+  const maxSortByDay = new Map<number, number>();
+  for (const act of existingActivities) {
+    const cur = maxSortByDay.get(act.dayNumber) ?? -1;
+    if (act.sortOrder > cur) maxSortByDay.set(act.dayNumber, act.sortOrder);
   }
 
-  if (payload.expenses.length > 0) {
-    await db.expenses.bulkAdd(
-      payload.expenses.map((e) => ({
-        tripId,
-        title: e.title,
-        category: e.category,
-        amount: e.amount,
-        paidByMemberId: memberIds[e.paidByIndex] ?? memberIds[0],
-        splitAmongMemberIds:
-          e.splitIndices.length > 0
-            ? e.splitIndices.map((idx) => memberIds[idx]).filter(Boolean)
-            : memberIds,
-        date: e.date,
-        ...(typeof e.dayNumber === 'number' && e.dayNumber > 0 ? { dayNumber: e.dayNumber } : {}),
-      }))
+  for (const inc of incomingActivities) {
+    const incTitle = normalizeKey(inc.title);
+    const incTime = inc.time.trim();
+    const incLoc = normalizeKey(inc.location);
+
+    let matched = existingActivities.find(
+      (ex) =>
+        ex.id !== undefined &&
+        !usedExistingIds.has(ex.id) &&
+        ex.dayNumber === inc.dayNumber &&
+        normalizeKey(ex.title) === incTitle &&
+        ex.time.trim() === incTime
     );
+
+    if (!matched && incLoc) {
+      matched = existingActivities.find(
+        (ex) =>
+          ex.id !== undefined &&
+          !usedExistingIds.has(ex.id) &&
+          ex.dayNumber === inc.dayNumber &&
+          normalizeKey(ex.title) === incTitle &&
+          normalizeKey(ex.location) === incLoc
+      );
+    }
+
+    if (matched && matched.id !== undefined) {
+      usedExistingIds.add(matched.id);
+      const changes: Partial<Activity> = {};
+
+      if (incTime && incTime !== matched.time.trim()) changes.time = incTime;
+      if (inc.category && inc.category !== matched.category) changes.category = inc.category;
+      if (inc.location.trim() && inc.location.trim() !== matched.location.trim()) {
+        changes.location = inc.location.trim();
+      }
+      if (inc.mapsUrl && inc.mapsUrl !== matched.mapsUrl) changes.mapsUrl = inc.mapsUrl;
+      if (typeof inc.lat === 'number' && inc.lat !== matched.lat) changes.lat = inc.lat;
+      if (typeof inc.lng === 'number' && inc.lng !== matched.lng) changes.lng = inc.lng;
+      if (inc.estimatedCost > 0 && inc.estimatedCost !== matched.estimatedCost) {
+        changes.estimatedCost = inc.estimatedCost;
+      }
+      if (inc.notes.trim() && inc.notes.trim() !== matched.notes.trim()) {
+        changes.notes = inc.notes.trim();
+      }
+      if (inc.completed && !matched.completed) {
+        changes.completed = true;
+      }
+
+      if (Object.keys(changes).length > 0) {
+        toUpdate.push({ id: matched.id, changes });
+      }
+    } else {
+      const nextSort = (maxSortByDay.get(inc.dayNumber) ?? -1) + 1;
+      maxSortByDay.set(inc.dayNumber, nextSort);
+      toAdd.push({
+        ...inc,
+        tripId,
+        sortOrder: nextSort,
+      });
+    }
   }
 
-  if (payload.packingItems.length > 0) {
-    await db.packingItems.bulkAdd(payload.packingItems.map((p) => ({ ...p, tripId })));
+  return { toAdd, toUpdate };
+}
+
+export function planExpensesMerge(
+  existingExpenses: Expense[],
+  incomingExpenses: SharedTripPayload['expenses'],
+  tripId: number,
+  memberIdByIncomingIndex: Map<number, number>,
+  fallbackMemberIds: number[]
+): {
+  toAdd: Array<Omit<Expense, 'id'>>;
+  toUpdate: Array<{ id: number; changes: Partial<Expense> }>;
+} {
+  const usedExistingIds = new Set<number>();
+  const toAdd: Array<Omit<Expense, 'id'>> = [];
+  const toUpdate: Array<{ id: number; changes: Partial<Expense> }> = [];
+  const defaultMemberId = fallbackMemberIds[0];
+
+  for (const inc of incomingExpenses) {
+    const paidByMemberId = memberIdByIncomingIndex.get(inc.paidByIndex) ?? defaultMemberId;
+    const resolvedSplits = inc.splitIndices
+      .map((idx) => memberIdByIncomingIndex.get(idx))
+      .filter((id): id is number => id !== undefined);
+    const splitAmongMemberIds = resolvedSplits.length > 0 ? resolvedSplits : fallbackMemberIds;
+
+    const incTitle = normalizeKey(inc.title);
+    const incDate = inc.date.trim();
+
+    const matched = existingExpenses.find(
+      (ex) =>
+        ex.id !== undefined &&
+        !usedExistingIds.has(ex.id) &&
+        normalizeKey(ex.title) === incTitle &&
+        ex.amount === inc.amount &&
+        ex.date.trim() === incDate &&
+        ex.paidByMemberId === paidByMemberId
+    );
+
+    if (matched && matched.id !== undefined) {
+      usedExistingIds.add(matched.id);
+      if ((!matched.dayNumber || matched.dayNumber <= 0) && typeof inc.dayNumber === 'number' && inc.dayNumber > 0) {
+        toUpdate.push({ id: matched.id, changes: { dayNumber: inc.dayNumber } });
+      }
+    } else {
+      toAdd.push({
+        tripId,
+        title: inc.title,
+        category: inc.category,
+        amount: inc.amount,
+        paidByMemberId,
+        splitAmongMemberIds,
+        date: inc.date,
+        ...(typeof inc.dayNumber === 'number' && inc.dayNumber > 0 ? { dayNumber: inc.dayNumber } : {}),
+      });
+    }
   }
 
-  if (payload.documents.length > 0) {
-    await db.documents.bulkAdd(
-      payload.documents.map((d) => ({
-        ...d,
+  return { toAdd, toUpdate };
+}
+
+export function planPackingMerge(
+  existingItems: PackingItem[],
+  incomingItems: SharedTripPayload['packingItems'],
+  tripId: number
+): {
+  toAdd: Array<Omit<PackingItem, 'id'>>;
+  toUpdate: Array<{ id: number; changes: Partial<PackingItem> }>;
+} {
+  const usedExistingIds = new Set<number>();
+  const toAdd: Array<Omit<PackingItem, 'id'>> = [];
+  const toUpdate: Array<{ id: number; changes: Partial<PackingItem> }> = [];
+
+  for (const inc of incomingItems) {
+    const incText = normalizeKey(inc.text);
+    if (!incText) continue;
+
+    let matched = existingItems.find(
+      (ex) =>
+        ex.id !== undefined &&
+        !usedExistingIds.has(ex.id) &&
+        normalizeKey(ex.text) === incText &&
+        ex.category === inc.category
+    );
+    if (!matched) {
+      matched = existingItems.find(
+        (ex) =>
+          ex.id !== undefined &&
+          !usedExistingIds.has(ex.id) &&
+          normalizeKey(ex.text) === incText
+      );
+    }
+
+    if (matched && matched.id !== undefined) {
+      usedExistingIds.add(matched.id);
+      if (inc.done && !matched.done) {
+        toUpdate.push({ id: matched.id, changes: { done: true } });
+      }
+    } else {
+      toAdd.push({ ...inc, tripId });
+    }
+  }
+
+  return { toAdd, toUpdate };
+}
+
+export function planDocumentsMerge(
+  existingDocs: TravelDocument[],
+  incomingDocs: SharedTripPayload['documents'],
+  tripId: number
+): {
+  toAdd: Array<Omit<TravelDocument, 'id'>>;
+  toUpdate: Array<{ id: number; changes: Partial<TravelDocument> }>;
+} {
+  const usedExistingIds = new Set<number>();
+  const toAdd: Array<Omit<TravelDocument, 'id'>> = [];
+  const toUpdate: Array<{ id: number; changes: Partial<TravelDocument> }> = [];
+
+  for (const inc of incomingDocs) {
+    const incTitle = normalizeKey(inc.title);
+    const incCode = normalizeKey(inc.bookingCode);
+    const incSub = normalizeKey(inc.subtitle);
+
+    let matched: TravelDocument | undefined;
+    if (incCode) {
+      matched = existingDocs.find(
+        (ex) =>
+          ex.id !== undefined &&
+          !usedExistingIds.has(ex.id) &&
+          normalizeKey(ex.bookingCode) === incCode &&
+          (ex.category === inc.category || normalizeKey(ex.title) === incTitle)
+      );
+    }
+    if (!matched) {
+      matched = existingDocs.find(
+        (ex) =>
+          ex.id !== undefined &&
+          !usedExistingIds.has(ex.id) &&
+          normalizeKey(ex.title) === incTitle &&
+          ex.category === inc.category &&
+          (!incSub || normalizeKey(ex.subtitle) === incSub)
+      );
+    }
+
+    if (matched && matched.id !== undefined) {
+      usedExistingIds.add(matched.id);
+      const changes: Partial<TravelDocument> = {};
+      if (inc.bookingCode.trim() && inc.bookingCode.trim() !== matched.bookingCode.trim()) {
+        changes.bookingCode = inc.bookingCode.trim();
+      }
+      if (inc.subtitle.trim() && inc.subtitle.trim() !== matched.subtitle.trim()) {
+        changes.subtitle = inc.subtitle.trim();
+      }
+      if (inc.address?.trim() && inc.address.trim() !== (matched.address ?? '').trim()) {
+        changes.address = inc.address.trim();
+      }
+      if (Object.keys(changes).length > 0) {
+        toUpdate.push({ id: matched.id, changes });
+      }
+    } else {
+      toAdd.push({
+        ...inc,
         tripId,
         createdAt: Date.now(),
-      }))
+      });
+    }
+  }
+
+  return { toAdd, toUpdate };
+}
+
+export async function importTripPayload(
+  payload: SharedTripPayload,
+  options: ImportTripOptions = {}
+): Promise<ImportTripResult> {
+  const mode = options.mode ?? 'merge';
+
+  return db.transaction(
+    'rw',
+    [db.trips, db.members, db.activities, db.expenses, db.packingItems, db.documents],
+    async () => {
+      let existingTrip: Trip | null = null;
+      if (mode === 'merge') {
+        if (options.targetTripId !== undefined) {
+          existingTrip = (await db.trips.get(options.targetTripId)) ?? null;
+        } else {
+          const allTrips = await db.trips.toArray();
+          existingTrip = matchExistingTrip(payload.trip, allTrips);
+        }
+      }
+
+      if (existingTrip?.id !== undefined) {
+        const tripId = existingTrip.id;
+        await db.trips.update(tripId, mergeTripMetadata(existingTrip, payload.trip));
+
+        const [existingMembers, existingActivities, existingExpenses, existingPacking, existingDocs] =
+          await Promise.all([
+            db.members.where('tripId').equals(tripId).toArray(),
+            db.activities.where('tripId').equals(tripId).toArray(),
+            db.expenses.where('tripId').equals(tripId).toArray(),
+            db.packingItems.where('tripId').equals(tripId).toArray(),
+            db.documents.where('tripId').equals(tripId).toArray(),
+          ]);
+
+        // 1. Merge members
+        const membersInput =
+          payload.members.length > 0
+            ? payload.members
+            : existingMembers.length === 0
+              ? [{ name: 'Saya', color: '#0D9488' }]
+              : [];
+        const memberPlan = planMembersMerge(existingMembers, membersInput);
+        const newMemberIds =
+          memberPlan.toAdd.length > 0
+            ? await db.members.bulkAdd(
+                memberPlan.toAdd.map((m) => ({ ...m, tripId })),
+                { allKeys: true }
+              )
+            : [];
+
+        const memberIdByIncomingIndex = new Map<number, number>(memberPlan.incomingIndexToExistingId);
+        memberPlan.incomingIndexToNewOffset.forEach((offset, idx) => {
+          const addedId = newMemberIds[offset];
+          if (addedId !== undefined) memberIdByIncomingIndex.set(idx, addedId);
+        });
+
+        const allLocalMemberIds = [
+          ...existingMembers.map((m) => m.id).filter((id): id is number => id !== undefined),
+          ...newMemberIds,
+        ];
+
+        // 2. Merge activities
+        const actPlan = planActivitiesMerge(existingActivities, payload.activities, tripId);
+        if (actPlan.toAdd.length > 0) {
+          await db.activities.bulkAdd(actPlan.toAdd);
+        }
+        for (const upd of actPlan.toUpdate) {
+          await db.activities.update(upd.id, upd.changes);
+        }
+
+        // 3. Merge expenses
+        const expPlan =
+          allLocalMemberIds.length > 0
+            ? planExpensesMerge(
+                existingExpenses,
+                payload.expenses,
+                tripId,
+                memberIdByIncomingIndex,
+                allLocalMemberIds
+              )
+            : { toAdd: [], toUpdate: [] };
+        if (expPlan.toAdd.length > 0) {
+          await db.expenses.bulkAdd(expPlan.toAdd);
+        }
+        for (const upd of expPlan.toUpdate) {
+          await db.expenses.update(upd.id, upd.changes);
+        }
+
+        // 4. Merge packing items
+        const packPlan = planPackingMerge(existingPacking, payload.packingItems, tripId);
+        if (packPlan.toAdd.length > 0) {
+          await db.packingItems.bulkAdd(packPlan.toAdd);
+        }
+        for (const upd of packPlan.toUpdate) {
+          await db.packingItems.update(upd.id, upd.changes);
+        }
+
+        // 5. Merge documents
+        const docPlan = planDocumentsMerge(existingDocs, payload.documents, tripId);
+        if (docPlan.toAdd.length > 0) {
+          await db.documents.bulkAdd(docPlan.toAdd);
+        }
+        for (const upd of docPlan.toUpdate) {
+          await db.documents.update(upd.id, upd.changes);
+        }
+
+        return {
+          tripId,
+          action: 'merged' as const,
+          matchedTripName: existingTrip.name,
+          stats: {
+            addedMembers: memberPlan.toAdd.length,
+            addedActivities: actPlan.toAdd.length,
+            updatedActivities: actPlan.toUpdate.length,
+            addedExpenses: expPlan.toAdd.length,
+            addedPackingItems: packPlan.toAdd.length,
+            addedDocuments: docPlan.toAdd.length,
+          },
+        };
+      }
+
+      // Create new trip
+      const syncId =
+        mode === 'create'
+          ? generateSyncId()
+          : payload.trip.syncId?.trim() || generateSyncId();
+
+      const tripId = await db.trips.add({
+        ...payload.trip,
+        syncId,
+        createdAt: Date.now(),
+      });
+
+      const membersInput =
+        payload.members.length > 0
+          ? payload.members
+          : [{ name: 'Saya', color: '#0D9488' }];
+
+      const memberIds = await db.members.bulkAdd(
+        membersInput.map((m) => ({ ...m, tripId })),
+        { allKeys: true }
+      );
+
+      if (payload.activities.length > 0) {
+        await db.activities.bulkAdd(payload.activities.map((a) => ({ ...a, tripId })));
+      }
+
+      if (payload.expenses.length > 0) {
+        await db.expenses.bulkAdd(
+          payload.expenses.map((e) => ({
+            tripId,
+            title: e.title,
+            category: e.category,
+            amount: e.amount,
+            paidByMemberId: memberIds[e.paidByIndex] ?? memberIds[0],
+            splitAmongMemberIds:
+              e.splitIndices.length > 0
+                ? e.splitIndices.map((idx) => memberIds[idx]).filter(Boolean)
+                : memberIds,
+            date: e.date,
+            ...(typeof e.dayNumber === 'number' && e.dayNumber > 0 ? { dayNumber: e.dayNumber } : {}),
+          }))
+        );
+      }
+
+      if (payload.packingItems.length > 0) {
+        await db.packingItems.bulkAdd(payload.packingItems.map((p) => ({ ...p, tripId })));
+      }
+
+      if (payload.documents.length > 0) {
+        await db.documents.bulkAdd(
+          payload.documents.map((d) => ({
+            ...d,
+            tripId,
+            createdAt: Date.now(),
+          }))
+        );
+      }
+
+      return {
+        tripId,
+        action: 'created' as const,
+        stats: {
+          addedMembers: membersInput.length,
+          addedActivities: payload.activities.length,
+          updatedActivities: 0,
+          addedExpenses: payload.expenses.length,
+          addedPackingItems: payload.packingItems.length,
+          addedDocuments: payload.documents.length,
+        },
+      };
+    }
+  );
+}
+
+export function formatImportResultMessage(
+  tripName: string,
+  result: ImportTripResult,
+  lang: LangCode
+): string {
+  if (result.action === 'created') {
+    return lang === 'id'
+      ? `Trip "${tripName}" berhasil disimpan!`
+      : `Trip "${tripName}" imported!`;
+  }
+
+  const parts: string[] = [];
+  if (result.stats.addedActivities > 0) {
+    parts.push(
+      lang === 'id'
+        ? `+${result.stats.addedActivities} aktivitas`
+        : `+${result.stats.addedActivities} activities`
+    );
+  }
+  if (result.stats.updatedActivities > 0) {
+    parts.push(
+      lang === 'id'
+        ? `${result.stats.updatedActivities} diperbarui`
+        : `${result.stats.updatedActivities} updated`
+    );
+  }
+  if (result.stats.addedExpenses > 0) {
+    parts.push(
+      lang === 'id'
+        ? `+${result.stats.addedExpenses} pengeluaran`
+        : `+${result.stats.addedExpenses} expenses`
+    );
+  }
+  if (result.stats.addedPackingItems > 0) {
+    parts.push(
+      lang === 'id'
+        ? `+${result.stats.addedPackingItems} packing`
+        : `+${result.stats.addedPackingItems} packing`
+    );
+  }
+  if (result.stats.addedDocuments > 0) {
+    parts.push(
+      lang === 'id'
+        ? `+${result.stats.addedDocuments} dokumen`
+        : `+${result.stats.addedDocuments} docs`
+    );
+  }
+  if (result.stats.addedMembers > 0) {
+    parts.push(
+      lang === 'id'
+        ? `+${result.stats.addedMembers} anggota`
+        : `+${result.stats.addedMembers} members`
     );
   }
 
-  return tripId;
+  if (parts.length === 0) {
+    return lang === 'id'
+      ? `Trip "${tripName}" sudah sinkron (tidak ada data baru).`
+      : `Trip "${tripName}" is already up to date.`;
+  }
+
+  return lang === 'id'
+    ? `Trip "${tripName}" digabungkan! (${parts.join(', ')})`
+    : `Trip "${tripName}" merged! (${parts.join(', ')})`;
 }
 
 export async function buildWhatsAppSummary(tripId: number): Promise<string> {

@@ -4,6 +4,7 @@ import {
   ClipboardPaste,
   Copy,
   Download,
+  GitMerge,
   Link2,
   Loader2,
   MessageCircle,
@@ -18,6 +19,8 @@ import {
   createShortShareUrl,
   decodeSharedTripFromInput,
   exportTripPayload,
+  findMatchingTrip,
+  formatImportResultMessage,
   importTripPayload,
 } from '../utils/shareUtils';
 import { BottomSheet } from './BottomSheet';
@@ -35,6 +38,7 @@ export const ShareSheet: React.FC<ShareSheetProps> = ({ open, onClose, trip }) =
   const activeMode: 'send' | 'receive' = trip ? mode : 'receive';
   const [linkInput, setLinkInput] = useState('');
   const [decodedPreview, setDecodedPreview] = useState<SharedTripPayload | null>(null);
+  const [matchedTrip, setMatchedTrip] = useState<Trip | null>(null);
   const [decodingLink, setDecodingLink] = useState(false);
   const [creatingLink, setCreatingLink] = useState(false);
   const [importing, setImporting] = useState(false);
@@ -50,6 +54,7 @@ export const ShareSheet: React.FC<ShareSheetProps> = ({ open, onClose, trip }) =
       void Promise.resolve().then(() => {
         if (active) {
           setDecodedPreview(null);
+          setMatchedTrip(null);
           setDecodingLink(false);
         }
       });
@@ -63,7 +68,11 @@ export const ShareSheet: React.FC<ShareSheetProps> = ({ open, onClose, trip }) =
       setDecodingLink(true);
       try {
         const parsed = await decodeSharedTripFromInput(trimmed);
-        if (!cancelled) setDecodedPreview(parsed);
+        const matched = parsed ? await findMatchingTrip(parsed) : null;
+        if (!cancelled) {
+          setDecodedPreview(parsed);
+          setMatchedTrip(matched);
+        }
       } finally {
         if (!cancelled) setDecodingLink(false);
       }
@@ -163,21 +172,20 @@ export const ShareSheet: React.FC<ShareSheetProps> = ({ open, onClose, trip }) =
     }
   };
 
-  const handleImportFromLink = async () => {
+  const handleImportFromLink = async (mode: 'merge' | 'create' = 'merge') => {
     if (!decodedPreview) return;
     setImporting(true);
     try {
-      const newTripId = await importTripPayload(decodedPreview);
-      setActiveTripId(newTripId);
+      const result = await importTripPayload(decodedPreview, {
+        mode,
+        targetTripId: mode === 'merge' ? matchedTrip?.id : undefined,
+      });
+      setActiveTripId(result.tripId);
       setLinkInput('');
+      setMatchedTrip(null);
       triggerHapticLight();
       onClose();
-      showToast(
-        lang === 'id'
-          ? `Trip "${decodedPreview.trip.name}" berhasil masuk!`
-          : `"${decodedPreview.trip.name}" imported!`,
-        'success'
-      );
+      showToast(formatImportResultMessage(decodedPreview.trip.name, result, lang), 'success');
     } finally {
       setImporting(false);
     }
@@ -192,14 +200,11 @@ export const ShareSheet: React.FC<ShareSheetProps> = ({ open, onClose, trip }) =
       if (!parsed || parsed.v !== 1 || !parsed.trip?.name) {
         throw new Error('Invalid schema');
       }
-      const newTripId = await importTripPayload(parsed);
-      setActiveTripId(newTripId);
+      const result = await importTripPayload(parsed, { mode: 'merge' });
+      setActiveTripId(result.tripId);
       triggerHapticLight();
       onClose();
-      showToast(
-        lang === 'id' ? `Trip "${parsed.trip.name}" berhasil masuk!` : `Imported "${parsed.trip.name}"!`,
-        'success'
-      );
+      showToast(formatImportResultMessage(parsed.trip.name, result, lang), 'success');
     } catch {
       showToast(lang === 'id' ? 'File JSON tidak valid' : 'Invalid JSON trip file', 'error');
     } finally {
@@ -342,23 +347,36 @@ export const ShareSheet: React.FC<ShareSheetProps> = ({ open, onClose, trip }) =
                   <span>{lang === 'id' ? 'Membuka link trip...' : 'Reading trip link...'}</span>
                 </div>
               ) : decodedPreview ? (
-                <div
-                  className="rounded-[var(--radius-md)] px-3 py-2.5 border flex items-center gap-2 text-xs"
-                  style={{
-                    background: 'var(--status-success-soft)',
-                    borderColor: 'var(--status-success)',
-                    color: 'var(--status-success)',
-                  }}
-                >
-                  <CheckCircle2 className="w-4 h-4 shrink-0" />
-                  <div className="min-w-0">
-                    <p className="font-bold truncate">{decodedPreview.trip.name}</p>
-                    <p className="text-[11px] opacity-90">
-                      {decodedPreview.trip.destination} • {decodedPreview.trip.daysCount} {t('days')}{' '}
-                      • {decodedPreview.activities.length}{' '}
-                      {lang === 'id' ? 'aktivitas' : 'activities'}
-                    </p>
+                <div className="space-y-2">
+                  <div
+                    className="rounded-[var(--radius-md)] px-3 py-2.5 border flex items-center gap-2 text-xs"
+                    style={{
+                      background: 'var(--status-success-soft)',
+                      borderColor: 'var(--status-success)',
+                      color: 'var(--status-success)',
+                    }}
+                  >
+                    {matchedTrip ? (
+                      <GitMerge className="w-4 h-4 shrink-0" />
+                    ) : (
+                      <CheckCircle2 className="w-4 h-4 shrink-0" />
+                    )}
+                    <div className="min-w-0">
+                      <p className="font-bold truncate">{decodedPreview.trip.name}</p>
+                      <p className="text-[11px] opacity-90">
+                        {decodedPreview.trip.destination} • {decodedPreview.trip.daysCount} {t('days')}{' '}
+                        • {decodedPreview.activities.length}{' '}
+                        {lang === 'id' ? 'aktivitas' : 'activities'}
+                      </p>
+                    </div>
                   </div>
+                  {matchedTrip && (
+                    <p className="text-[11px] leading-snug" style={{ color: 'var(--text-secondary)' }}>
+                      {lang === 'id'
+                        ? `Trip "${matchedTrip.name}" sudah ada di perangkat ini. Data baru akan digabungkan tanpa membuat duplikat.`
+                        : `"${matchedTrip.name}" already exists on this device. Changes will be merged without creating duplicates.`}
+                    </p>
+                  )}
                 </div>
               ) : linkInput.trim().length > 0 ? (
                 <p className="text-xs font-medium" style={{ color: 'var(--status-danger)' }}>
@@ -366,14 +384,32 @@ export const ShareSheet: React.FC<ShareSheetProps> = ({ open, onClose, trip }) =
                 </p>
               ) : null}
 
-              <AppButton
-                fullWidth
-                loading={importing}
-                disabled={!decodedPreview}
-                onClick={handleImportFromLink}
-              >
-                {t('importTripNowBtn')}
-              </AppButton>
+              <div className="space-y-2">
+                <AppButton
+                  fullWidth
+                  loading={importing}
+                  disabled={!decodedPreview}
+                  leftIcon={matchedTrip ? <GitMerge className="w-4 h-4" /> : undefined}
+                  onClick={() => handleImportFromLink('merge')}
+                >
+                  {matchedTrip
+                    ? lang === 'id'
+                      ? 'Gabungkan ke Trip Ini'
+                      : 'Merge into Existing Trip'
+                    : t('importTripNowBtn')}
+                </AppButton>
+                {decodedPreview && matchedTrip && (
+                  <AppButton
+                    fullWidth
+                    size="sm"
+                    variant="secondary"
+                    disabled={importing}
+                    onClick={() => handleImportFromLink('create')}
+                  >
+                    {lang === 'id' ? 'Simpan sebagai Trip Baru' : 'Save as New Trip'}
+                  </AppButton>
+                )}
+              </div>
             </div>
 
             {/* Fallback: Import JSON file */}

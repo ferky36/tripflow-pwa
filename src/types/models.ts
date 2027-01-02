@@ -21,6 +21,7 @@ export interface ExpenseItem {
 
 export interface Trip {
   id?: number;
+  syncId?: string;
   name: string;
   destination: string;
   startDate: string; // YYYY-MM-DD

@@ -2,9 +2,14 @@ import React, { Suspense, lazy, useCallback, useEffect, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db, seedSampleTrip } from './db/database';
 import { AppProvider, useApp } from './context/AppContext';
-import type { SharedTripPayload, TabId } from './types/models';
+import type { SharedTripPayload, TabId, Trip } from './types/models';
 import type { MapFocusTarget } from './pages/MapPage';
-import { decodeSharedTripFromHash, importTripPayload } from './utils/shareUtils';
+import {
+  decodeSharedTripFromHash,
+  findMatchingTrip,
+  formatImportResultMessage,
+  importTripPayload,
+} from './utils/shareUtils';
 import { SAFE_AREA_BOTTOM } from './platform/safeArea';
 import { SplashScreen } from './components/SplashScreen';
 import { Toast } from './components/Toast';
@@ -51,6 +56,7 @@ const AppContent: React.FC = () => {
   const [shareSheetOpen, setShareSheetOpen] = useState(false);
   const [settingsSheetOpen, setSettingsSheetOpen] = useState(false);
   const [incomingShare, setIncomingShare] = useState<SharedTripPayload | null>(null);
+  const [incomingMatchedTrip, setIncomingMatchedTrip] = useState<Trip | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -78,7 +84,10 @@ const AppContent: React.FC = () => {
         const decoded = await decodeSharedTripFromHash(shareHash);
         if (cancelled) return;
         if (decoded) {
+          const matched = await findMatchingTrip(decoded);
+          if (cancelled) return;
           setIncomingShare(decoded);
+          setIncomingMatchedTrip(matched);
           setShowWelcome(false);
         } else {
           showToast(
@@ -133,19 +142,18 @@ const AppContent: React.FC = () => {
     setActiveTab('timeline');
   }, []);
 
-  const handleConfirmImportShare = async () => {
+  const handleConfirmImportShare = async (mode: 'merge' | 'create' = 'merge') => {
     if (!incomingShare) return;
-    const newId = await importTripPayload(incomingShare);
+    const result = await importTripPayload(incomingShare, {
+      mode,
+      targetTripId: mode === 'merge' ? incomingMatchedTrip?.id : undefined,
+    });
     localStorage.setItem(ONBOARDED_KEY, '1');
-    setActiveTripId(newId);
+    setActiveTripId(result.tripId);
     setIncomingShare(null);
+    setIncomingMatchedTrip(null);
     setActiveTab('timeline');
-    showToast(
-      lang === 'id'
-        ? `Trip "${incomingShare.trip.name}" berhasil diimpor!`
-        : `Trip "${incomingShare.trip.name}" imported!`,
-      'success'
-    );
+    showToast(formatImportResultMessage(incomingShare.trip.name, result, lang), 'success');
   };
 
   const handleNavigateTab = useCallback((tab: TabId) => {
@@ -329,12 +337,41 @@ const AppContent: React.FC = () => {
 
         <BottomSheet
           open={Boolean(incomingShare)}
-          onClose={() => setIncomingShare(null)}
-          title={lang === 'id' ? 'Impor Itinerary dari Link' : 'Import Shared Itinerary'}
+          onClose={() => {
+            setIncomingShare(null);
+            setIncomingMatchedTrip(null);
+          }}
+          title={
+            incomingMatchedTrip
+              ? lang === 'id'
+                ? 'Gabungkan Itinerary dari Link'
+                : 'Merge Shared Itinerary'
+              : lang === 'id'
+                ? 'Impor Itinerary dari Link'
+                : 'Import Shared Itinerary'
+          }
           footer={
-            <AppButton fullWidth onClick={handleConfirmImportShare}>
-              {lang === 'id' ? 'Simpan ke Aplikasi' : 'Save to App'}
-            </AppButton>
+            <div className="space-y-2 w-full">
+              <AppButton fullWidth onClick={() => handleConfirmImportShare('merge')}>
+                {incomingMatchedTrip
+                  ? lang === 'id'
+                    ? 'Gabungkan ke Trip Ini'
+                    : 'Merge into Existing Trip'
+                  : lang === 'id'
+                    ? 'Simpan ke Aplikasi'
+                    : 'Save to App'}
+              </AppButton>
+              {incomingMatchedTrip && (
+                <AppButton
+                  fullWidth
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => handleConfirmImportShare('create')}
+                >
+                  {lang === 'id' ? 'Simpan sebagai Trip Baru' : 'Save as New Trip'}
+                </AppButton>
+              )}
+            </div>
           }
         >
           {incomingShare && (
@@ -351,9 +388,13 @@ const AppContent: React.FC = () => {
                 </p>
               </div>
               <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>
-                {lang === 'id'
-                  ? 'Itinerary ini akan disimpan sebagai salinan baru di perangkatmu (IndexedDB).'
-                  : 'This itinerary will be saved as a new offline copy on your device.'}
+                {incomingMatchedTrip
+                  ? lang === 'id'
+                    ? `Trip "${incomingMatchedTrip.name}" sudah tersimpan di perangkat ini. Jadwal, pengeluaran, packing list, dan dokumen baru akan digabungkan tanpa membuat duplikat.`
+                    : `Trip "${incomingMatchedTrip.name}" is already saved on this device. New schedule items, expenses, packing items, and documents will be merged without duplicates.`
+                  : lang === 'id'
+                    ? 'Itinerary ini akan disimpan sebagai perjalanan baru di perangkatmu (IndexedDB).'
+                    : 'This itinerary will be saved as a new offline trip on your device.'}
               </p>
             </div>
           )}

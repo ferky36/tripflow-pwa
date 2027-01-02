@@ -26,6 +26,14 @@ export class TripFlowDatabase extends Dexie {
       packingItems: '++id, tripId, category, done',
       documents: '++id, tripId, category, createdAt',
     });
+    this.version(2).stores({
+      trips: '++id, name, createdAt, syncId',
+      activities: '++id, tripId, dayNumber, sortOrder, [tripId+dayNumber]',
+      members: '++id, tripId',
+      expenses: '++id, tripId, category, paidByMemberId',
+      packingItems: '++id, tripId, category, done',
+      documents: '++id, tripId, category, createdAt',
+    });
   }
 }
 
